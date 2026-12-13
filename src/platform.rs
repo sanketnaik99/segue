@@ -174,14 +174,25 @@ fn query(handle: &OwnedHandle) -> Option<ConnectionState> {
         };
         // Windows waits can exclude time spent suspended. Reject replies that
         // crossed the freshness window in wall time, including on resume.
-        if started.elapsed() >= REPLY_WINDOW || wall_started.elapsed().ok()? >= REPLY_WINDOW {
-            return None;
-        }
+        check_reply_age(started.elapsed(), wall_started.elapsed().ok()?)?;
         if let Some(state) = decode_battery_reply(reply.get(..count)?) {
             return Some(state);
         }
     }
     None
+}
+
+fn check_reply_age(elapsed: Duration, wall_elapsed: Duration) -> Option<()> {
+    (elapsed.max(wall_elapsed) < REPLY_WINDOW).then_some(())
+}
+
+#[test]
+fn rejects_stale_replies_even_when_sleep_pauses_one_clock() {
+    let fresh = REPLY_WINDOW - Duration::from_millis(1);
+    assert_eq!(check_reply_age(fresh, fresh), Some(()));
+    assert_eq!(check_reply_age(REPLY_WINDOW, fresh), None);
+    assert_eq!(check_reply_age(fresh, REPLY_WINDOW), None);
+    assert_eq!(check_reply_age(fresh, Duration::from_secs(30)), None);
 }
 
 fn io_started(result: windows::core::Result<()>) -> Option<()> {
@@ -256,3 +267,5 @@ impl Drop for OwnedHandle {
         let _ = unsafe { CloseHandle(self.0) };
     }
 }
+mod playback;
+pub use playback::read_playback;

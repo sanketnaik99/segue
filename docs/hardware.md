@@ -61,6 +61,12 @@ On December 13, 2026, the user tested the interactive Rust diagnostic with the X
 
 With the headset off, removing and reinserting the receiver each produced `Disconnected`. Turning the headset back on produced `Connected`. With the diagnostic left running across Windows sleep, a fresh sample after resume reported `Connected` with the headset on and `Disconnected` with it off. These checks did not exercise a delayed reply to a query already in progress during sleep.
 
+## Routing preview
+
+With the headset connected, the preview proposed moving Console and Multimedia from Realtek to BlackShark Game. Communications already used BlackShark Chat. After power-off and refresh, the only proposed change was moving Communications to Realtek. Windows defaults stayed the same in both previews.
+
+After restarting the app, the user confirmed that Game, Chat, and Realtek speakers were still selected.
+
 ## Acceptance checks for the eventual app
 
 - Sign in with the headset on, then repeat with it off. Confirm the [expected defaults](../README.md#planned-behavior) without opening the window.

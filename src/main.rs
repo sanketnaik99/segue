@@ -1,18 +1,228 @@
-use gpui::{App, Context, QuitMode, TaskExt, Window, WindowOptions, div, prelude::*, rgb};
+use gpui::{
+    App, Bounds, Context, QuitMode, TaskExt, Window, WindowBounds, WindowOptions, div, prelude::*,
+    px, rgb, size,
+};
+use headset_switcher::{ConnectionState, Playback, ROLES, Selection, TARGETS};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
-struct MyApp;
+fn settings_path() -> io::Result<PathBuf> {
+    let dir = std::env::var_os("LOCALAPPDATA")
+        .ok_or_else(|| io::Error::other("LOCALAPPDATA unavailable"))?;
+    Ok(PathBuf::from(dir)
+        .join("Headset Switcher")
+        .join("outputs.json"))
+}
+fn load(path: &Path) -> io::Result<Selection> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(e),
+    }
+}
+fn save(path: &Path, selected: &Selection) -> io::Result<()> {
+    fs::create_dir_all(path.parent().unwrap())?;
+    fs::write(path, serde_json::to_vec(selected)?)
+}
 
-impl Render for MyApp {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
+#[cfg(windows)]
+fn sample() -> Result<(Playback, ConnectionState), String> {
+    let playback = headset_switcher::read_playback(false).map_err(|e| e.to_string())?;
+    Ok((playback, headset_switcher::read_xbox_receiver_connection()))
+}
+#[cfg(not(windows))]
+fn sample() -> Result<(Playback, ConnectionState), String> {
+    Err("Playback preview requires Windows.".into())
+}
+
+#[derive(Default)]
+struct Preview {
+    snapshot: Option<Result<(Playback, ConnectionState), String>>,
+    selected: Selection,
+    warning: Option<String>,
+}
+impl Preview {
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.snapshot = None;
+        cx.notify();
+        let task = cx.background_spawn(async { sample() });
+        cx.spawn(async move |this, cx| {
+            let snapshot = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.snapshot = Some(snapshot);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn choose(&mut self, index: usize, id: String, cx: &mut Context<Self>) {
+        let slot = &mut self.selected[index];
+        *slot = if slot.as_ref() == Some(&id) {
+            None
+        } else {
+            Some(id)
+        };
+        self.warning = settings_path()
+            .and_then(|path| save(&path, &self.selected))
+            .err()
+            .map(|e| format!("Could not save selections. {e}"));
+        cx.notify();
+    }
+}
+
+fn cell(text: impl Into<String>) -> gpui::Div {
+    div().flex_1().min_w_0().child(text.into())
+}
+impl Render for Preview {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page =
+            div()
+                .id("page")
+                .size_full()
+                .overflow_y_scroll()
+                .bg(rgb(0x10151d))
+                .text_color(rgb(0xe5edf7))
+                .text_sm()
+                .p_6()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_2xl().child("Headset Switcher"))
+                        .child(
+                            div()
+                                .id("refresh")
+                                .cursor_pointer()
+                                .rounded_md()
+                                .px_4()
+                                .py_2()
+                                .bg(rgb(0x254363))
+                                .hover(|s| s.bg(rgb(0x31577e)))
+                                .child("Refresh")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if this.snapshot.is_some() {
+                                        this.refresh(cx)
+                                    }
+                                })),
+                        ),
+                )
+                .child(div().mt_2().text_color(rgb(0xaab9ce)).child(
+                    "Preview only. Refresh after changing headset power or Windows defaults.",
+                ))
+                .children(
+                    self.warning
+                        .clone()
+                        .map(|w| div().text_color(rgb(0xffbf77)).child(w)),
+                );
+        let (p, link) = match &self.snapshot {
+            None => {
+                return page.child(
+                    div()
+                        .mt_6()
+                        .child("Reading playback devices and wireless status..."),
+                );
+            }
+            Some(Err(e)) => return page.child(div().mt_6().child(format!("Preview paused. {e}"))),
+            Some(Ok(pair)) => pair,
+        };
+        let result = p.preview(*link, &self.selected);
+        let status = match &result {
+            Err(reason) => format!("Paused: {reason}"),
+            Ok(changes) if changes.iter().all(Option::is_none) => "Defaults already match".into(),
+            Ok(_) => "Proposed changes only".into(),
+        };
+        let mut table = div().mt_5().rounded_lg().p_4().bg(rgb(0x1a2431)).child(
+            div()
+                .flex()
+                .gap_4()
+                .child(
+                    div()
+                        .text_color(rgb(0x70dfce))
+                        .child(format!("Wireless: {link:?}")),
+                )
+                .child(status),
+        );
+        for i in 0..=3 {
+            let (role, current, next) = if i == 0 {
+                ("Role", "Windows default", "Proposed output")
+            } else {
+                let j = i - 1;
+                (
+                    ROLES[j],
+                    p.label(&p.defaults[j]),
+                    match &result {
+                        Err(_) => "Paused",
+                        Ok(changes) if changes[j].is_none() => "No change",
+                        Ok(changes) => p.label(&changes[j]),
+                    },
+                )
+            };
+            table = table.child(
+                div()
+                    .mt_3()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(rgb(0x314052))
+                    .flex()
+                    .gap_3()
+                    .when(i == 0, |s| s.text_color(rgb(0xaab9ce)))
+                    .child(div().w(px(144.)).child(role))
+                    .child(cell(current))
+                    .child(cell(next)),
+            );
+        }
+        let mut page=page.child(table).child(div().mt_6().text_lg().child("Output assignments")).child(div().mt_1().text_color(rgb(0xaab9ce)).child("Choose one device per column. Click a selection again to clear it. Choices save automatically."));
+        let mut header = div()
             .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgb(0x181818))
-            .text_color(rgb(0xffffff))
-            .text_xl()
-            .child("My first GPUI app")
+            .gap_2()
+            .mt_4()
+            .child(cell("Active playback device"));
+        for (i, target) in TARGETS.iter().enumerate() {
+            let missing = self.selected[i].as_ref().is_some_and(|id| !p.available(id));
+            header = header.child(
+                div()
+                    .w(px(110.))
+                    .text_center()
+                    .child(*target)
+                    .when(missing, |s| {
+                        s.text_color(rgb(0xffbf77)).child(" (Reselect)")
+                    }),
+            );
+        }
+        page = page.child(header);
+        for (row, device) in p.devices.iter().enumerate() {
+            let mut line = div()
+                .flex()
+                .items_center()
+                .mt_3()
+                .gap_2()
+                .child(cell(device.name.clone()));
+            for (i, selection) in self.selected.iter().enumerate() {
+                let id = device.id.clone();
+                let chosen = selection.as_ref() == Some(&id);
+                line = line.child(
+                    div()
+                        .id(("pick", row * 3 + i))
+                        .cursor_pointer()
+                        .w(px(110.))
+                        .text_center()
+                        .rounded_md()
+                        .py_2()
+                        .bg(rgb(if chosen { 0x70dfce } else { 0x253345 }))
+                        .when(chosen, |s| s.text_color(rgb(0x10242a)))
+                        .hover(|s| s.opacity(0.8))
+                        .child(if chosen { "Selected" } else { "Choose" })
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.choose(i, id.clone(), cx)),
+                        ),
+                );
+            }
+            page = page.child(line);
+        }
+        page
     }
 }
 
@@ -20,9 +230,46 @@ fn main() {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
-            cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| MyApp))
-                .detach_and_log_err(cx);
-
+            let bounds = Bounds::centered(None, size(px(940.), px(700.)), cx);
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    cx.new(|cx| {
+                        let mut preview = Preview::default();
+                        match settings_path().and_then(|path| load(&path)) {
+                            Ok(selected) => preview.selected = selected,
+                            Err(e) => {
+                                preview.warning = Some(format!("Could not restore selections. {e}"))
+                            }
+                        }
+                        preview.refresh(cx);
+                        preview
+                    })
+                },
+            )
+            .detach_and_log_err(cx);
             cx.activate(true);
         });
+}
+
+#[test]
+fn restores_saved_choices_and_detects_missing_outputs() {
+    let dir = std::env::temp_dir().join(format!("headset-switcher-test-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("outputs.json");
+    assert_eq!(load(&path).unwrap(), Selection::default());
+    let selected = [Some("game".into()), None, Some("desk".into())];
+    save(&path, &selected).unwrap();
+    let restored = load(&path).unwrap();
+    assert_eq!(restored, selected);
+    assert!(
+        Playback::default()
+            .preview(ConnectionState::Disconnected, &restored)
+            .is_err()
+    );
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
 }
