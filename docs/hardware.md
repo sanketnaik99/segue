@@ -85,6 +85,18 @@ With 15-second polling, the user confirmed speaker fallback, headset reconnectio
 
 With 3-second polling, the user estimated that speaker fallback took under three seconds and reconnection took about three seconds. No interruptions were reported during initial listening. Long-term stability and concurrent Synapse queries remain unverified.
 
+## Tray and simulated startup
+
+With settings closed, playback switched to Realtek on power-off and back to Game on reconnection. Open preserved monitoring and Quit exited cleanly.
+
+The registered command matched the running executable with `--startup`. Launching it manually with the window hidden produced one process. The inspector reported Game/Game/Chat with the headset on, then Realtek for all three roles after power-off without opening settings.
+
+After the user signed out of Windows and back in with the headset off and startup enabled, one instance was running without a settings window. The inspector confirmed Realtek for all three playback roles.
+
+Powering on the headset after sign-in switched playback to Game/Game/Chat in the same background process. After the user disabled startup and signed out and back in, the per-user Run entry was absent and no Headset Switcher process was running.
+
+With startup re-enabled and the headset already on at sign-in, the user saw the tray icon and Windows switched to Game. One process was running. The inspector confirmed Game for Console and Multimedia and Chat for Communications.
+
 ## Acceptance checks for the eventual app
 
 - Sign in with the headset on, then repeat with it off. Confirm the [expected defaults](../README.md#planned-behavior) without opening the window.

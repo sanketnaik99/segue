@@ -1,0 +1,103 @@
+use super::OwnedHandle;
+use std::{io, path::Path};
+use windows::{
+    Win32::{
+        Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_OBJECT_0},
+        System::Threading::{CreateEventW, SetEvent, WaitForSingleObject},
+    },
+    core::HSTRING,
+};
+use winreg::{
+    RegKey,
+    enums::{HKEY_CURRENT_USER, KEY_SET_VALUE},
+};
+
+/// A session-local auto-reset event both elects the owner and forwards Open.
+/// The first process holds the handle until the GUI exits.
+pub struct Instance(OwnedHandle);
+
+impl Instance {
+    pub fn acquire(quiet: bool) -> windows::core::Result<Option<Self>> {
+        Self::acquire_named(quiet, r"Local\HeadsetSwitcher.Open.4F98D205")
+    }
+
+    fn acquire_named(quiet: bool, name: &str) -> windows::core::Result<Option<Self>> {
+        let name = HSTRING::from(name);
+        // SAFETY: terminated name lives through the call, default non-inheritable security.
+        // Read last error immediately. OwnedHandle closes each successful handle.
+        let (handle, existing) = unsafe {
+            let handle = CreateEventW(None, false, false, &name)?;
+            (OwnedHandle(handle), GetLastError() == ERROR_ALREADY_EXISTS)
+        };
+        if existing {
+            if !quiet {
+                // SAFETY: the local event handle is live until this branch returns.
+                unsafe { SetEvent(handle.0)? }
+            }
+            Ok(None)
+        } else {
+            Ok(Some(Self(handle)))
+        }
+    }
+    pub fn open_requested(&self) -> bool {
+        // SAFETY: self retains the event. A zero timeout never blocks the GUI.
+        unsafe { WaitForSingleObject(self.0.0, 0) == WAIT_OBJECT_0 }
+    }
+}
+
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const NAME: &str = "HeadsetSwitcher";
+fn command(path: &Path) -> io::Result<String> {
+    let path = path
+        .to_str()
+        .ok_or_else(|| io::Error::other("Invalid executable path"))?;
+    let line = format!("\"{path}\" --startup");
+    if line.encode_utf16().count() > 260 {
+        return Err(io::Error::other("Executable path too long for sign-in"));
+    }
+    Ok(line)
+}
+pub fn startup_enabled() -> io::Result<bool> {
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    let value: io::Result<String> = user.open_subkey(RUN).and_then(|key| key.get_value(NAME));
+    match value {
+        Ok(value) => Ok(value == command(&std::env::current_exe()?)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+pub fn set_startup(enable: bool) -> io::Result<()> {
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    if enable {
+        let value = command(&std::env::current_exe()?)?;
+        user.create_subkey(RUN)?.0.set_value(NAME, &value)?;
+    } else if startup_enabled()? {
+        user.open_subkey_with_flags(RUN, KEY_SET_VALUE)?
+            .delete_value(NAME)?;
+    }
+    if startup_enabled()? != enable {
+        return Err(io::Error::other("Sign-in setting did not change"));
+    }
+    Ok(())
+}
+
+#[test]
+fn startup_quotes_paths_and_requests_quiet_launch() {
+    assert_eq!(
+        command(Path::new(r"C:\Example Folder\app.exe")).unwrap(),
+        r#""C:\Example Folder\app.exe" --startup"#
+    );
+}
+
+#[test]
+fn manual_launch_signals_once_and_quiet_launch_stays_hidden() {
+    let name = format!(r"Local\HeadsetSwitcher.Test.Open.{}", std::process::id());
+    let first = Instance::acquire_named(false, &name).unwrap().unwrap();
+    assert!(Instance::acquire_named(true, &name).unwrap().is_none());
+    assert!(!first.open_requested());
+    assert!(Instance::acquire_named(false, &name).unwrap().is_none());
+    assert!(first.open_requested());
+    assert!(!first.open_requested());
+    drop(first);
+    assert!(Instance::acquire_named(true, &name).unwrap().is_some());
+}

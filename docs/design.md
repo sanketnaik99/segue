@@ -32,7 +32,23 @@ These are proposed defaults. A failed device query means unknown. A partial head
 
 **Windows default changes.** The current example only reads defaults. Evaluate a separate mechanism to set each role and verify it on the target Windows version. Re-read all three defaults after changes. If a write fails, report the actual result and avoid a retry loop.
 
-**Startup and lifetime.** Plan for one instance per signed-in user. Provide a reversible launch-at-sign-in setting and a tray menu with Open and Quit. Closing the settings window should leave monitoring active. The starter currently uses `QuitMode::LastWindowClosed`, so change that behavior when the tray controls are available.
+**Startup and lifetime.** On Windows, GPUI uses `QuitMode::Explicit`. The tray task retains the settings entity and its monitoring timer when the window closes. Open recreates or activates the window. Quit cancels the timer and waits for pending device work. A session-local named event forwards a second manual launch to the running instance.
+
+**Sign-in.** The opt-in setting registers the quoted executable path with `--startup` in the current user's Windows Run key. This launch opens no window. Automatic switching starts only when the registration matches this executable and all three assignments are saved. A fresh manual launch starts in preview mode.
+
+## Step 5 color palette
+
+Use this palette throughout the settings redesign. The [Windows icon](../assets/headset.ico) uses Dry Sage headphones and Dust Grey arrows on Pine Teal. The same artwork appears in the tray and window.
+
+| Color | Hex | Suggested role |
+| --- | --- | --- |
+| Dust Grey | `#DAD7CD` | Primary text on dark backgrounds |
+| Dry Sage | `#A3B18A` | Highlights and selected controls |
+| Fern | `#588157` | Accents and decorative details |
+| Hunter Green | `#3A5A40` | Panels and secondary surfaces |
+| Pine Teal | `#344E41` | Main background and dark text on light controls |
+
+Check text and control contrast at the intended size. Pair state colors with labels or symbols.
 
 ## Implementation order
 

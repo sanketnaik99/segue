@@ -25,11 +25,19 @@ Microphones, volume, and individual app preferences stay untouched. For an app t
 
 ## What works today
 
-The app starts in preview mode. **Enable automatic switching** applies the current route immediately and checks again every 3 seconds while the window is open. This interval is experimental. Stop switching if the headset drops its link. A manual Windows default change alone does not trigger a rewrite.
+Starting the app manually opens a preview. **Enable automatic switching** applies the current route immediately and checks again every 3 seconds, including while the settings window is closed. This interval is experimental. Stop switching if the headset drops its link. A manual Windows default change alone does not trigger a rewrite.
 
-Stop switching to edit assignments. Stopping or closing the app leaves the last Windows defaults in place. Launch at sign-in is still planned.
+Stop switching to edit assignments. Stopping or quitting leaves the last Windows defaults in place.
 
 In the hardware comparison, Windows kept both Game and Chat active under the same endpoint IDs when the headset was on and when it was off. Both endpoints became unavailable when the receiver was unplugged. See the [hardware notes](docs/hardware.md#power-and-receiver-comparison) for the observed states.
+
+## System tray and Windows sign-in
+
+Closing settings leaves Headset Switcher in the notification area. Look for sage headphones with two arrows on a dark green tile, including under hidden icons. Double-click the icon or right-click and choose **Open**. Launching the app again also opens the existing settings window. Use **Quit** in the tray menu to stop monitoring and exit.
+
+Sign-in launch is off by default. After saving all three outputs, choose **Enable at sign-in** to start quietly with automatic switching the next time you sign in. **Disable at sign-in** removes the current user's launch entry. Quitting affects only the current session.
+
+Windows starts the exact executable you registered. If you move the app or switch builds, disable sign-in launch in the old copy first, then enable it in the new one.
 
 ## Run on Windows
 

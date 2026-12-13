@@ -2,7 +2,7 @@
 
 This checklist covers the **Razer BlackShark V3 Pro for Xbox** with its [2.4 GHz USB receiver](hardware.md#receiver-compatibility) on Windows.
 
-**Next, verify sustained 3-second polling with Synapse running.** Repeat the resume and manual override checks at this interval. See the [initial switching results](hardware.md#automatic-switching-observations).
+**Next, rework the settings UI using the [chosen palette](design.md#step-5-color-palette).** Also check sustained 3-second polling with Synapse running, resume, and manual overrides. See the [initial switching results](hardware.md#automatic-switching-observations).
 
 Work through the sections in order. The routing tests and GPUI preview can use simulated connection states while hardware investigation continues. Enable automatic switching only after reliable detection and role-specific changes have both been verified.
 
@@ -30,11 +30,18 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 
 ## 4. Run at Windows sign-in
 
-- [ ] Add tray actions for Open and Quit. Closing the settings window keeps monitoring active. Quit releases the worker and notification subscriptions.
-- [ ] Allow one instance per signed-in user. A second manual launch should open the existing settings window.
-- [ ] Add a reversible launch-at-sign-in setting. Verify that a configured app starts quietly when enabled and stays closed when disabled.
+- [x] Add tray actions for Open and Quit and keep the monitor alive independently of the settings window.
+- [x] Allow one instance per Windows sign-in session. A second manual launch opens the existing settings window.
+- [x] Add a reversible per-user launch-at-sign-in setting.
+- [x] Verify background switching in both directions, Open, and a clean exit via Quit.
+- [x] Verify the registered command and [simulated startup](hardware.md#tray-and-simulated-startup) with automatic monitoring.
+- [x] Verify quiet Windows sign-in with startup enabled and the headset off. Confirm all three roles use speakers.
+- [x] Verify Windows sign-in with startup enabled and the headset already on. Confirm Game/Game/Chat.
+- [x] Disable startup and verify the app stays closed after signing back in.
 
 ## 5. Rework the settings UI
+
+- [ ] Apply the [five-color palette](design.md#step-5-color-palette) throughout the app, including status, assignments, settings, and interaction states.
 
 - [ ] Simplify first-run setup so users can choose Game, Chat, and fallback speakers and review their selections.
 - [ ] Make the wireless status and active outputs easy to see at a glance. Keep per-role details available for troubleshooting.

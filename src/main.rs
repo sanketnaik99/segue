@@ -1,6 +1,12 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(windows)]
+mod tray;
+#[cfg(not(windows))]
+use gpui::TaskExt;
 use gpui::{
-    App, Bounds, Context, QuitMode, TaskExt, Window, WindowBounds, WindowOptions, div, prelude::*,
-    px, rgb, size,
+    App, Bounds, Context, QuitMode, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
+    size,
 };
 use headset_switcher::{ConnectionState, Playback, ROLES, Selection, TARGETS};
 use std::{
@@ -39,6 +45,8 @@ fn sample() -> Result<(Playback, ConnectionState), String> {
 
 #[derive(Default)]
 struct Preview {
+    startup: bool,
+    startup_error: Option<String>,
     monitor: Option<headset_switcher::Monitor>,
     busy: bool,
     timer: Option<gpui::Task<()>>,
@@ -52,6 +60,18 @@ impl Preview {
     // the last snapshot until a new result is available.
     fn automatic(&self) -> bool {
         self.monitor.is_some() || (self.busy && self.snapshot.is_some())
+    }
+
+    #[cfg(windows)]
+    fn toggle_startup(&mut self, cx: &mut Context<Self>) {
+        match headset_switcher::desktop::set_startup(!self.startup) {
+            Ok(()) => {
+                self.startup = !self.startup;
+                self.startup_error = None;
+            }
+            Err(e) => self.startup_error = Some(format!("Could not update sign-in setting. {e}")),
+        }
+        cx.notify();
     }
 
     fn toggle(&mut self, cx: &mut Context<Self>) {
@@ -219,6 +239,37 @@ impl Render for Preview {
                     .chain(&self.warning)
                     .map(|w| div().text_color(rgb(0xffbf77)).child(w.clone())),
             );
+
+        #[cfg(windows)]
+        let page = page
+            .child(
+                div()
+                    .mt_3()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        button(
+                            "startup",
+                            if self.startup {
+                                "Disable at sign-in"
+                            } else {
+                                "Enable at sign-in"
+                            },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_startup(cx))),
+                    )
+                    .child(if self.startup {
+                        "Starts quietly with automatic switching. Close to tray, use Quit to exit."
+                    } else {
+                        "Sign-in launch is off. Close to tray, use Quit to exit."
+                    }),
+            )
+            .children(
+                self.startup_error
+                    .clone()
+                    .map(|e| div().text_color(rgb(0xffbf77)).child(e)),
+            );
         let (p, link) = match &self.snapshot {
             None => {
                 return page.child(
@@ -333,35 +384,67 @@ impl Render for Preview {
     }
 }
 
-fn main() {
-    gpui_platform::application()
-        .with_quit_mode(QuitMode::LastWindowClosed)
-        .run(|cx: &mut App| {
-            let bounds = Bounds::centered(None, size(px(940.), px(700.)), cx);
-            cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    ..Default::default()
-                },
-                |_, cx| {
-                    cx.new(|cx| {
-                        let mut preview = Preview::default();
-                        match settings_path().and_then(|path| load(&path)) {
-                            Ok(selected) => preview.selected = selected,
-                            Err(e) => {
-                                preview.warning = Some(format!("Could not restore selections. {e}"))
-                            }
-                        }
-                        preview.refresh(cx);
-                        preview
-                    })
-                },
-            )
-            .detach_and_log_err(cx);
-            cx.activate(true);
-        });
+fn open_settings(
+    cx: &mut App,
+    view: gpui::Entity<Preview>,
+) -> gpui::Task<gpui::Result<gpui::WindowHandle<Preview>>> {
+    let bounds = Bounds::centered(None, size(px(940.), px(750.)), cx);
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..Default::default()
+        },
+        move |_, _| view,
+    )
 }
 
+fn main() {
+    #[cfg(windows)]
+    let quiet = std::env::args_os().any(|arg| arg == "--startup");
+    #[cfg(windows)]
+    let Ok(Some(instance)) = headset_switcher::desktop::Instance::acquire(quiet) else {
+        return;
+    };
+    #[cfg(windows)]
+    let mode = QuitMode::Explicit;
+    #[cfg(not(windows))]
+    let mode = QuitMode::LastWindowClosed;
+    gpui_platform::application()
+        .with_quit_mode(mode)
+        .run(move |cx: &mut App| {
+            #[cfg(windows)]
+            let Ok(tray) = tray::create() else {
+                cx.quit();
+                return;
+            };
+            let view = cx.new(|cx| {
+                let mut preview = Preview::default();
+                match settings_path().and_then(|path| load(&path)) {
+                    Ok(selected) => preview.selected = selected,
+                    Err(e) => preview.warning = Some(format!("Could not restore selections. {e}")),
+                }
+                #[cfg(windows)]
+                {
+                    match headset_switcher::desktop::startup_enabled() {
+                        Ok(enabled) => preview.startup = enabled,
+                        Err(e) => {
+                            preview.startup_error =
+                                Some(format!("Could not read sign-in setting. {e}"))
+                        }
+                    }
+                    if quiet && preview.startup && preview.selected.iter().all(Option::is_some) {
+                        preview.monitor = Some(Default::default());
+                    }
+                }
+                preview.refresh(cx);
+                preview
+            });
+            #[cfg(windows)]
+            tray::run(cx, view, instance, tray, quiet);
+            #[cfg(not(windows))]
+            open_settings(cx, view).detach_and_log_err(cx);
+        });
+}
 #[test]
 fn restores_saved_choices_and_detects_missing_outputs() {
     let dir = std::env::temp_dir().join(format!("headset-switcher-test-{}", std::process::id()));
