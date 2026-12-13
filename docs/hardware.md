@@ -67,6 +67,12 @@ With the headset connected, the preview proposed moving Console and Multimedia f
 
 After restarting the app, the user confirmed that Game, Chat, and Realtek speakers were still selected.
 
+## Playback switching test
+
+On December 13, 2026, setting Console through the undocumented PolicyConfig interface also moved Multimedia on this PC. Communications stayed on Chat. The test stopped on this unexpected pairing and restored the originals. The revised test accepts paired changes only when both media roles match the plan.
+
+Using simulated connection states with real Windows writes, the test verified Game/Game/Chat, then Realtek for all three roles. Both the test and the separate playback inspector confirmed restoration to Realtek/Realtek/Chat. No audio playback or continuous wireless monitoring was tested in this check.
+
 ## Acceptance checks for the eventual app
 
 - Sign in with the headset on, then repeat with it off. Confirm the [expected defaults](../README.md#planned-behavior) without opening the window.

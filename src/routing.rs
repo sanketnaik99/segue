@@ -2,13 +2,13 @@ use crate::ConnectionState;
 pub const ROLES: [&str; 3] = ["Console", "Multimedia", "Communications"];
 pub const TARGETS: [&str; 3] = ["Game", "Chat", "Speakers"];
 pub type Selection = [Option<String>; 3];
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Device {
     pub id: String,
     pub name: String,
     pub state: &'static str,
 }
-#[derive(Default, Debug)]
+#[derive(Default, Debug, PartialEq, Eq)]
 pub struct Playback {
     pub devices: Vec<Device>,
     pub defaults: Selection,
@@ -142,5 +142,78 @@ mod tests {
         );
         p.devices[1].id = "desk".into();
         assert!(p.preview(Disconnected, &s).is_err());
+    }
+}
+
+/// Only a new routing context may initiate writes. Windows defaults themselves
+/// are deliberately excluded so a manual choice survives subsequent refreshes.
+#[derive(Default)]
+pub struct Monitor {
+    previous: Option<(ConnectionState, Selection, [bool; 3])>,
+}
+
+impl Monitor {
+    pub fn observe(
+        &mut self,
+        p: &Playback,
+        link: ConnectionState,
+        selected: &Selection,
+    ) -> Option<Selection> {
+        let required = match link {
+            ConnectionState::Unknown => return None,
+            ConnectionState::Connected => [true, true, false],
+            ConnectionState::Disconnected => [false, false, true],
+        };
+        let ready = std::array::from_fn(|i| {
+            required[i] && selected[i].as_ref().is_some_and(|id| p.available(id))
+        });
+        let key = (link, selected.clone(), ready);
+        if self.previous.as_ref() == Some(&key) {
+            return None;
+        }
+        self.previous = Some(key);
+        p.preview(link, selected)
+            .ok()
+            .filter(|changes| changes.iter().any(Option::is_some))
+    }
+}
+
+#[cfg(test)]
+mod monitor_tests {
+    use super::*;
+    use ConnectionState::*;
+
+    #[test]
+    fn duplicate_samples_and_manual_changes_do_not_retry_writes() {
+        let mut monitor = Monitor::default();
+        let selected = ["game", "chat", "desk"].map(|id| Some(id.into()));
+        let mut p = Playback {
+            devices: ["game", "chat", "desk"]
+                .map(|id| Device {
+                    id: id.into(),
+                    name: "Speakers".into(),
+                    state: "active",
+                })
+                .into(),
+            defaults: Default::default(),
+        };
+        assert!(monitor.observe(&p, Unknown, &selected).is_none());
+        assert!(monitor.observe(&p, Connected, &selected).is_some());
+        // Failed write, a partial change, then a manual override.
+        assert!(monitor.observe(&p, Connected, &selected).is_none());
+        p.defaults[0] = selected[0].clone();
+        assert!(monitor.observe(&p, Connected, &selected).is_none());
+        p.defaults[0] = selected[2].clone();
+        assert!(monitor.observe(&p, Unknown, &selected).is_none());
+        assert!(monitor.observe(&p, Connected, &selected).is_none());
+        p.devices[1].state = "unplugged";
+        assert!(monitor.observe(&p, Connected, &selected).is_none());
+        p.devices[1].state = "active";
+        assert!(monitor.observe(&p, Connected, &selected).is_some());
+        assert_eq!(
+            monitor.observe(&p, Disconnected, &selected),
+            Some([None, selected[2].clone(), selected[2].clone()])
+        );
+        assert!(monitor.observe(&p, Disconnected, &selected).is_none());
     }
 }

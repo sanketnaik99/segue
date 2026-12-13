@@ -39,25 +39,113 @@ fn sample() -> Result<(Playback, ConnectionState), String> {
 
 #[derive(Default)]
 struct Preview {
+    monitor: Option<headset_switcher::Monitor>,
+    busy: bool,
+    timer: Option<gpui::Task<()>>,
+    failure: Option<String>,
     snapshot: Option<Result<(Playback, ConnectionState), String>>,
     selected: Selection,
     warning: Option<String>,
 }
 impl Preview {
-    fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.snapshot = None;
+    // During an automatic poll the worker owns the monitor. Keep displaying
+    // the last snapshot until a new result is available.
+    fn automatic(&self) -> bool {
+        self.monitor.is_some() || (self.busy && self.snapshot.is_some())
+    }
+
+    fn toggle(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        if self.monitor.take().is_some() {
+            self.timer = None;
+            cx.notify();
+            return;
+        }
+        let ready = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.as_ref().ok())
+            .is_some_and(|(p, _)| {
+                [ConnectionState::Connected, ConnectionState::Disconnected]
+                    .into_iter()
+                    .all(|link| p.preview(link, &self.selected).is_ok())
+            });
+        if !ready {
+            self.failure =
+                Some("Choose three distinct active outputs before enabling switching.".into());
+            cx.notify();
+            return;
+        }
+        self.monitor = Some(Default::default());
+        self.refresh(cx);
         cx.notify();
-        let task = cx.background_spawn(async { sample() });
+    }
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.timer = None;
+        self.busy = true;
+        let selected = self.selected.clone();
+        let mut monitor = self.monitor.take();
+        let automatic = monitor.is_some();
+        if !automatic {
+            self.snapshot = None;
+            cx.notify();
+        }
+        let task = cx.background_spawn(async move {
+            let mut snapshot = sample();
+            let mut failure = None;
+            #[cfg(windows)]
+            if let (Some(state), Ok((p, link))) = (&mut monitor, &mut snapshot)
+                && let Some(changes) = state.observe(p, *link, &selected)
+            {
+                match headset_switcher::apply_changes(p, &changes) {
+                    Ok(actual) => *p = actual,
+                    Err(e) => {
+                        failure = Some(format!("Automatic switching stopped. {e}"));
+                        monitor = None;
+                        let current_link = *link;
+                        snapshot = headset_switcher::read_playback(false)
+                            .map(|actual| (actual, current_link))
+                            .map_err(|e| e.to_string());
+                    }
+                }
+            }
+            (snapshot, monitor, failure)
+        });
         cx.spawn(async move |this, cx| {
-            let snapshot = task.await;
+            let (snapshot, monitor, failure) = task.await;
             let _ = this.update(cx, |this, cx| {
+                let changed = this.snapshot.as_ref() != Some(&snapshot)
+                    || this.failure != failure
+                    || this.automatic() != monitor.is_some();
+                this.busy = false;
+                this.monitor = monitor;
+                this.failure = failure;
                 this.snapshot = Some(snapshot);
-                cx.notify();
+                if this.monitor.is_some() {
+                    this.timer = Some(cx.spawn(async move |view, cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(3))
+                            .await;
+                        let _ = view.update(cx, |view, cx| view.refresh(cx));
+                    }));
+                }
+                if changed {
+                    cx.notify();
+                }
             });
         })
         .detach();
     }
     fn choose(&mut self, index: usize, id: String, cx: &mut Context<Self>) {
+        if self.busy || self.monitor.is_some() {
+            return;
+        }
+        self.failure = None;
         let slot = &mut self.selected[index];
         *slot = if slot.as_ref() == Some(&id) {
             None
@@ -77,46 +165,60 @@ fn cell(text: impl Into<String>) -> gpui::Div {
 }
 impl Render for Preview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page =
+        let (action, description) = if self.busy && !self.automatic() {
+            ("Checking...", "Reading devices and wireless status...")
+        } else if self.automatic() {
+            (
+                "Stop automatic switching",
+                "Checking every 3 seconds. Stop automatic switching to edit assignments.",
+            )
+        } else {
+            (
+                "Enable automatic switching",
+                "Preview only. Enabling automatic switching will change Windows playback defaults.",
+            )
+        };
+        let button = |id: &'static str, label: &'static str| {
             div()
-                .id("page")
-                .size_full()
-                .overflow_y_scroll()
-                .bg(rgb(0x10151d))
-                .text_color(rgb(0xe5edf7))
-                .text_sm()
-                .p_6()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(div().text_2xl().child("Headset Switcher"))
-                        .child(
-                            div()
-                                .id("refresh")
-                                .cursor_pointer()
-                                .rounded_md()
-                                .px_4()
-                                .py_2()
-                                .bg(rgb(0x254363))
-                                .hover(|s| s.bg(rgb(0x31577e)))
-                                .child("Refresh")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if this.snapshot.is_some() {
-                                        this.refresh(cx)
-                                    }
-                                })),
-                        ),
+                .id(id)
+                .cursor_pointer()
+                .rounded_md()
+                .px_4()
+                .py_2()
+                .bg(rgb(0x254363))
+                .hover(|s| s.bg(rgb(0x31577e)))
+                .child(label)
+        };
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(div().flex_1().text_2xl().child("Headset Switcher"))
+            .child(
+                button("automatic", action).on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
+            )
+            .when(self.monitor.is_none() && !self.busy, |header| {
+                header.child(
+                    button("refresh", "Refresh")
+                        .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
                 )
-                .child(div().mt_2().text_color(rgb(0xaab9ce)).child(
-                    "Preview only. Refresh after changing headset power or Windows defaults.",
-                ))
-                .children(
-                    self.warning
-                        .clone()
-                        .map(|w| div().text_color(rgb(0xffbf77)).child(w)),
-                );
+            });
+        let page = div()
+            .id("page")
+            .size_full()
+            .overflow_y_scroll()
+            .bg(rgb(0x10151d))
+            .text_color(rgb(0xe5edf7))
+            .text_sm()
+            .p_6()
+            .child(header)
+            .child(div().mt_2().text_color(rgb(0xaab9ce)).child(description))
+            .children(
+                self.failure
+                    .iter()
+                    .chain(&self.warning)
+                    .map(|w| div().text_color(rgb(0xffbf77)).child(w.clone())),
+            );
         let (p, link) = match &self.snapshot {
             None => {
                 return page.child(
@@ -132,6 +234,7 @@ impl Render for Preview {
         let status = match &result {
             Err(reason) => format!("Paused: {reason}"),
             Ok(changes) if changes.iter().all(Option::is_none) => "Defaults already match".into(),
+            Ok(_) if self.automatic() => "Waiting for a routing change".into(),
             Ok(_) => "Proposed changes only".into(),
         };
         let mut table = div().mt_5().rounded_lg().p_4().bg(rgb(0x1a2431)).child(
@@ -174,7 +277,11 @@ impl Render for Preview {
                     .child(cell(next)),
             );
         }
-        let mut page=page.child(table).child(div().mt_6().text_lg().child("Output assignments")).child(div().mt_1().text_color(rgb(0xaab9ce)).child("Choose one device per column. Click a selection again to clear it. Choices save automatically."));
+        let page = page.child(table);
+        if self.monitor.is_some() || self.busy {
+            return page;
+        }
+        let mut page=page.child(div().mt_6().text_lg().child("Output assignments")).child(div().mt_1().text_color(rgb(0xaab9ce)).child("Choose one device per column. Click a selection again to clear it. Choices save automatically."));
         let mut header = div()
             .flex()
             .gap_2()

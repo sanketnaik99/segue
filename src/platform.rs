@@ -269,3 +269,5 @@ impl Drop for OwnedHandle {
 }
 mod playback;
 pub use playback::read_playback;
+mod policy;
+pub use policy::apply_changes;

@@ -1,4 +1,4 @@
-﻿# Headset Switcher
+# Headset Switcher
 
 A Windows desktop app in Rust and GPUI for the Razer BlackShark V3 Pro. The goal is to put on the headset for games and calls, then turn it off and hear everything through the speakers without opening Windows Sound settings.
 
@@ -15,7 +15,9 @@ Microphones, volume, and individual app preferences stay untouched. For an app t
 
 ## What works today
 
-The GPUI window previews playback changes for the BlackShark V3 Pro for Xbox. It reads Windows defaults and the receiver on launch and when you click **Refresh**. It never applies the proposed changes. **Automatic switching and launch at sign-in are still planned.**
+The app starts in preview mode. **Enable automatic switching** applies the current route immediately and checks again every 3 seconds while the window is open. This interval is experimental. Stop switching if the headset drops its link. A manual Windows default change alone does not trigger a rewrite.
+
+Stop switching to edit assignments. Stopping or closing the app leaves the last Windows defaults in place. Launch at sign-in is still planned.
 
 In the hardware comparison, Windows kept both Game and Chat active under the same endpoint IDs when the headset was on and when it was off. Both endpoints became unavailable when the receiver was unplugged. See the [hardware notes](docs/hardware.md#power-and-receiver-comparison) for the observed states.
 
@@ -48,6 +50,8 @@ cargo run --locked --example connection
 The probe prints `Connected`, `Disconnected`, or `Unknown`. Append `-- --interactive` to take additional samples after changing the hardware state.
 
 ## Development
+
+For a read-only preflight, run `cargo run --locked --example verify_roles`. With audio paused and monitoring off, adding `-- --switch-and-restore` temporarily changes real playback defaults for both routes and restores them. If interrupted, reconnect the original outputs and run `cargo run --locked --example verify_roles -- --restore` to recover from the per-user backup.
 
 - [Task checklist and next steps](docs/tasks.md)
 - [Hardware observations and test procedure](docs/hardware.md)

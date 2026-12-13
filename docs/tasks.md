@@ -1,6 +1,6 @@
 ﻿# Headset Switcher tasks
 
-**Next, validate playback changes for each Windows role.** The [preview checks](hardware.md#routing-preview) passed. Record the original defaults before the manual switching test and restore them afterward.
+**Next, test opt-in automatic switching during real power cycles and resume.** Check for link resets with Synapse running and verify that manual defaults persist between events.
 
 Work through the sections in order. The routing tests and GPUI preview can use simulated connection states while hardware investigation continues. Enable automatic switching only after reliable detection and role-specific changes have both been verified.
 
@@ -21,10 +21,10 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 
 ## 3. Switch playback defaults
 
-- [ ] Validate a Windows method for setting each playback role independently. In a manual test, record the original defaults, verify the Game/Chat split and speaker fallback, then restore the originals.
+- [x] Verify the Game/Chat split and speaker fallback and restore the originals. [Windows moved Console and Multimedia together](hardware.md#playback-switching-test). Communications changed independently.
 - [ ] Add a background worker for device and link changes. Refresh on launch, resume, and settings changes. Combine bursts of notifications and keep GPUI responsive.
-- [ ] Apply only the changes in the preview and read back all three roles. Report partial failures without retrying in a loop.
-- [ ] Test that duplicate events cause no extra writes and that a manual default change alone updates the display without being immediately reversed.
+- [x] Apply only the changes in the preview and read back all three roles. Report partial failures without retrying in a loop.
+- [x] Test that duplicate events cause no extra writes and that a manual default change alone updates the display without being immediately reversed.
 
 ## 4. Run at Windows sign-in
 

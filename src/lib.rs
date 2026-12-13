@@ -15,5 +15,7 @@ pub enum ConnectionState {
 }
 mod routing;
 #[cfg(windows)]
+pub use platform::apply_changes;
+#[cfg(windows)]
 pub use platform::read_playback;
 pub use routing::*;
