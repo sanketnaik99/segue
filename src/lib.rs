@@ -13,3 +13,7 @@ pub enum ConnectionState {
     Disconnected,
     Unknown,
 }
+mod routing;
+#[cfg(windows)]
+pub use platform::read_playback;
+pub use routing::*;

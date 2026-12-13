@@ -1,6 +1,6 @@
 # Headset Switcher tasks
 
-**Next, verify a signal for the wireless link.** Windows kept both outputs active when the headset power changed during the [hardware comparison](hardware.md#power-and-receiver-comparison).
+**Next, preview routing without changing Windows.** The [receiver query](hardware.md#receiver-status-query) distinguished the wireless link across three power cycles and both resume checks.
 
 Work through the sections in order. The routing tests and GPUI preview can use simulated connection states while hardware investigation continues. Enable automatic switching only after reliable detection and role-specific changes have both been verified.
 
@@ -8,8 +8,8 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 
 - [x] Build a [read-only playback inspector](../examples/outputs.rs) and record the powered-off baseline.
 - [x] Run the [hardware comparison](hardware.md#how-to-compare-states) with the headset on, off again, and the receiver removed and reinserted. Document what changes without committing device IDs.
-- [ ] Find a read-only device property, receiver report, or vendor API that distinguishes a connected headset from an idle receiver. Demonstrate it across several power cycles.
-- [ ] Implement a detector that reports Connected, Disconnected, or Unknown. Verify it starts correctly with the headset already on or off, recovers after sleep, and returns Unknown for stale or failed reads.
+- [x] Find a read-only device property, receiver report, or vendor API that distinguishes a connected headset from an idle receiver. Demonstrate it across several power cycles.
+- [x] Implement a detector that reports Connected, Disconnected, or Unknown. Verify it starts correctly with the headset already on or off, recovers after sleep, and returns Unknown for stale or failed reads.
 
 ## 2. Preview routing without changing Windows
 

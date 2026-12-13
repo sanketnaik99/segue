@@ -55,7 +55,11 @@ Use `-- --interactive` to request another sample after each settled hardware cha
 
 The receiver uses the same response transaction byte for different request values. The probe allows one query at a time in the process, opens a fresh shared handle, flushes queued input, and validates the reply within a short window. Concurrent Synapse queries and automatic monitoring cadence still need verification.
 
-The Rust diagnostic reported `Connected` when started with the headset already linked. It reported `Unknown` when the sandbox denied access to the HID collection. The initial off/on comparison used single HID queries. Repeated cycles with the Rust diagnostic and recovery after Windows sleep still need hardware verification.
+The Rust diagnostic reported `Connected` when started with the headset already linked. It reported `Unknown` when the sandbox denied access to the HID collection.
+
+On December 13, 2026, the user tested the interactive Rust diagnostic with the Xbox receiver. The first sample with the headset off was `Disconnected`. All three power cycles reported `Connected` after linking and `Disconnected` after power-off.
+
+With the headset off, removing and reinserting the receiver each produced `Disconnected`. Turning the headset back on produced `Connected`. With the diagnostic left running across Windows sleep, a fresh sample after resume reported `Connected` with the headset on and `Disconnected` with it off. These checks did not exercise a delayed reply to a query already in progress during sleep.
 
 ## Acceptance checks for the eventual app
 

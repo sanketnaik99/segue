@@ -1939,6 +1939,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+ "serde_json",
  "windows 0.62.2",
 ]
 
