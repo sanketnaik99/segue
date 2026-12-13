@@ -1,4 +1,4 @@
-# Headset Switcher
+# Segue
 
 A Windows desktop app that switches playback between your **Razer BlackShark V3 Pro for Xbox** and your speakers when the headset connects or disconnects.
 
@@ -25,17 +25,17 @@ Microphones, volume, and individual app preferences stay untouched. For an app t
 
 ## What works today
 
-Starting the app manually opens a preview. **Enable automatic switching** applies the current route immediately and checks again every 3 seconds, including while the settings window is closed. This interval is experimental. Stop switching if the headset drops its link. A manual Windows default change alone does not trigger a rewrite.
+Starting the app manually opens a preview. With assignments saved, the Studio overview shows the last observed Windows defaults separately from the wireless link. Use **Refresh** for a new reading in preview mode. **Auto-switch** opens the review screen. **Save & enable auto-switch** applies the current route immediately and checks again every 3 seconds, including while the settings window is closed. This interval is experimental. Stop switching if the headset drops its link. A manual Windows default change alone does not trigger a rewrite.
 
-Stop switching to edit assignments. Stopping or quitting leaves the last Windows defaults in place.
+Open **Settings** or **Output details** to review all three roles. Stop switching to edit assignments. Stopping or quitting leaves the last Windows defaults in place.
 
 In the hardware comparison, Windows kept both Game and Chat active under the same endpoint IDs when the headset was on and when it was off. Both endpoints became unavailable when the receiver was unplugged. See the [hardware notes](docs/hardware.md#power-and-receiver-comparison) for the observed states.
 
 ## System tray and Windows sign-in
 
-Closing settings leaves Headset Switcher in the notification area. Look for sage headphones with two arrows on a dark green tile, including under hidden icons. Double-click the icon or right-click and choose **Open**. Launching the app again also opens the existing settings window. Use **Quit** in the tray menu to stop monitoring and exit.
+Closing settings leaves Segue in the notification area. Look for a two-tone S on a dark green tile, including under hidden icons. Double-click the icon or right-click and choose **Open**. Launching the app again also opens the existing settings window. Use **Quit** in the tray menu to stop monitoring and exit.
 
-Sign-in launch is off by default. After saving all three outputs, choose **Enable at sign-in** to start quietly with automatic switching the next time you sign in. **Disable at sign-in** removes the current user's launch entry. Quitting affects only the current session.
+Sign-in launch is off by default. After saving all three outputs, open **Preferences** and choose **Enable at sign-in** to start quietly with automatic switching the next time you sign in. **Disable at sign-in** removes the current user's launch entry. Quitting affects only the current session.
 
 Windows starts the exact executable you registered. If you move the app or switch builds, disable sign-in launch in the old copy first, then enable it in the new one.
 
@@ -49,7 +49,7 @@ From the repository root in PowerShell, open the preview with
 cargo run --locked
 ```
 
-Choose separate Game, Chat, and Speakers outputs in the assignment grid. Click a selected cell to clear it. The app saves endpoint IDs in `%LOCALAPPDATA%\Headset Switcher\outputs.json`. If an output disappears, reselect it or reconnect it and refresh. The preview pauses when the wireless state is unknown or a required target is missing or ambiguous.
+In **Audio outputs**, review the Game and Chat suggestions and choose your fallback speakers. Segue suggests only unique active matches for the Xbox headset. Choose **Save only** to keep Windows defaults unchanged or **Save & enable auto-switch** to start monitoring. Returning to Overview discards unsaved edits. The app saves endpoint IDs in `%LOCALAPPDATA%\Headset Switcher\outputs.json`. If an output disappears, reselect it or reconnect it and refresh. The preview pauses when the wireless state is unknown or a required target is missing or ambiguous.
 
 To see the three defaults and active playback devices without changing any settings, run
 
@@ -66,6 +66,19 @@ cargo run --locked --example connection
 ```
 
 The probe prints `Connected`, `Disconnected`, or `Unknown`. Append `-- --interactive` to take additional samples after changing the hardware state.
+
+## Studio preview
+
+Try the animated headset and speaker views with synthetic devices. This mode skips the tray, saved settings, Windows audio and sign-in registration.
+
+```powershell
+cargo run --locked -- --studio-preview
+
+# Try first-run setup with simulated devices and in-memory settings
+cargo run --locked -- --setup-preview
+```
+
+The speaker illustration depicts the PreSonus Eris 3.5. The live view uses the selected Windows device name. The artwork does not identify hardware.
 
 ## Development
 

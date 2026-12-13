@@ -36,9 +36,36 @@ These are proposed defaults. A failed device query means unknown. A partial head
 
 **Sign-in.** The opt-in setting registers the quoted executable path with `--startup` in the current user's Windows Run key. This launch opens no window. Automatic switching starts only when the registration matches this executable and all three assignments are saved. A fresh manual launch starts in preview mode.
 
+## Segue Studio
+
+**Segue** is the chosen app name. **Studio** is the visual direction. The tagline is “Seamless audio switching.” The window and tray share the [Segue icon](../assets/segue.ico). The executable name and existing settings and sign-in identifiers remain unchanged for compatibility.
+
+![Approved Segue Studio concept showing the connected headset and Game and Chat defaults](segue-studio.png)
+
+Use this generated mockup as the composition and lighting reference. Build the controls and text in GPUI. Verify the Xbox model's appearance before preparing the final product artwork.
+
+- **Header.** Pair the two-tone S with the Segue wordmark. Keep Auto-switch and Settings within reach. Use the S alone on Pine Teal for the Windows icon and simplify it for the tray.
+- **Main view.** Show the confirmed Windows destination first, then the device name and a separate headset link indicator. Set the product against a soft sage spotlight with a grounded shadow. Keep the background quiet.
+- **Footer.** Summarize games and media alongside calls. Output details reveals all three Windows roles. If Console and Multimedia differ, show the split instead of combining them under Game.
+- **Motion.** Crossfade horizontally over 460 ms. The headset exits left as the speakers enter from the right. Reverse the path for the return trip. Move each product and its shadows together by 9% of the scene width, keeping height and scale fixed. Keep labels current immediately. Skip motion on initial display, repeated reads and reduced motion. Leave the scene still at rest.
+
+### Studio lighting
+
+Use the [backdrop](../assets/studio/backdrop.png) to fill the product area between the header and footer. Clip to that area. Draw the [glow](../assets/studio/glow.png), then one [shadow](../assets/studio/shadow.png) per object, then the transparent product. Use normal alpha blending. Keep the backdrop still and interpolate the glow as the destination changes.
+
+These measurements match the 24:13 preview. Centers are percentages from the top left. Widths and heights are percentages of the product area, including transparent padding. Preserve the square product canvases when resizing.
+
+| Layer | Headset center | Headset size | Speakers center | Speakers size |
+| --- | --- | --- | --- | --- |
+| Glow | 71%, 52% | 77% × 166% | 68%, 52% | 88% × 166% |
+| Shadow | 71%, 92% | 64% × 22% | 56%, 88% and 81%, 88% | 44% × 24% each |
+| Product | 68%, 45% | 58% × 107.08% | 68.5%, 52% | 54% × 99.69% |
+
+Run [studio-lighting.ps1](../tools/studio-lighting.ps1) in a fresh Windows PowerShell session to regenerate all three PNGs. The generator uses a fixed seed for the subtle grain.
+
 ## Step 5 color palette
 
-Use this palette throughout the settings redesign. The [Windows icon](../assets/headset.ico) uses Dry Sage headphones and Dust Grey arrows on Pine Teal. The same artwork appears in the tray and window.
+Use these colors across the main view, setup, settings and interaction states.
 
 | Color | Hex | Suggested role |
 | --- | --- | --- |

@@ -1,0 +1,533 @@
+use super::*;
+use gpui::{ObjectFit, StyledImage, img, relative};
+use std::borrow::Cow;
+
+pub fn title_bar(window: &Window, actions: gpui::Div) -> gpui::Div {
+    let brand = div()
+        .flex()
+        .items_center()
+        .flex_1()
+        .h_full()
+        .pl_4()
+        .gap_2()
+        .child(img(raster("mark", 36., window)).size(px(36.)))
+        .child(div().text_2xl().child("Segue"));
+    #[cfg(windows)]
+    let brand = brand.window_control_area(gpui::WindowControlArea::Drag);
+    let bar = div()
+        .flex()
+        .items_center()
+        .h(px(56.))
+        .flex_none()
+        .border_b_1()
+        .border_color(rgb(FERN))
+        .child(brand)
+        .child(actions);
+    #[cfg(windows)]
+    {
+        use gpui::WindowControlArea::{Close, Max, Min};
+        // Windows handles clicks, double-clicks, dragging and the snap menu.
+        let maximize = if window.is_maximized() {
+            "\u{e923}"
+        } else {
+            "\u{e922}"
+        };
+        let mut controls = div().ml_3().flex().h_full();
+        for (area, glyph) in [(Min, "\u{e921}"), (Max, maximize), (Close, "\u{e8bb}")] {
+            controls = controls.child(
+                div()
+                    .window_control_area(area)
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .w(px(46.))
+                    .h_full()
+                    .font_family("Segoe MDL2 Assets")
+                    .text_size(px(11.))
+                    .hover(move |s| {
+                        s.bg(rgb(if matches!(area, Close) {
+                            0xc42b1c
+                        } else {
+                            HUNTER
+                        }))
+                    })
+                    .child(glyph),
+            );
+        }
+        bar.child(controls)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        bar.pr_4()
+    }
+}
+
+macro_rules! variant {
+    ($name:literal) => {
+        ($name, include_bytes!(concat!(env!("OUT_DIR"), "/", $name)))
+    };
+}
+
+fn closest(name: &str, pixels: f32) -> &'static str {
+    FILES
+        .iter()
+        .filter_map(|(path, _)| {
+            let (base, size) = path.strip_suffix(".png")?.split_once('-')?;
+            if base != name {
+                return None;
+            }
+            let size = size.parse::<f32>().ok()?;
+            Some((*path, (size - pixels).abs()))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .expect("missing image variants")
+        .0
+}
+
+pub fn raster(name: &str, points: f32, window: &Window) -> &'static str {
+    closest(name, points * window.scale_factor())
+}
+
+pub struct Assets;
+const FILES: &[(&str, &[u8])] = &[
+    variant!("mark-36.png"),
+    variant!("mark-45.png"),
+    variant!("mark-54.png"),
+    variant!("mark-72.png"),
+    variant!("headset-144.png"),
+    variant!("headset-216.png"),
+    variant!("headset-288.png"),
+    variant!("headset-400.png"),
+    variant!("headset-544.png"),
+    variant!("headset-800.png"),
+    variant!("speakers-400.png"),
+    variant!("speakers-544.png"),
+    variant!("speakers-800.png"),
+    (
+        "headset-1254.png",
+        include_bytes!("../assets/blackshark-v3-pro.png"),
+    ),
+    (
+        "speakers-1254.png",
+        include_bytes!("../assets/eris-3-5.png"),
+    ),
+    (
+        "studio.png",
+        include_bytes!("../assets/studio/backdrop.png"),
+    ),
+    ("glow.png", include_bytes!("../assets/studio/glow.png")),
+    ("shadow.png", include_bytes!("../assets/studio/shadow.png")),
+];
+impl gpui::AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        Ok(FILES
+            .iter()
+            .find(|(key, _)| *key == path)
+            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+    }
+    fn list(&self, path: &str) -> gpui::Result<Vec<gpui::SharedString>> {
+        Ok(FILES
+            .iter()
+            .filter(|(key, _)| key.starts_with(path))
+            .map(|(key, _)| (*key).into())
+            .collect())
+    }
+}
+pub const PINE: u32 = 0x344e41;
+pub const SAGE: u32 = 0xa3b18a;
+pub const DUST: u32 = 0xdad7cd;
+pub const HUNTER: u32 = 0x3a5a40;
+pub const FERN: u32 = 0x588157;
+
+#[derive(Debug, PartialEq, Eq, Copy, Clone)]
+enum Destination {
+    Headset,
+    Speakers,
+    Other,
+    Mixed,
+    Unavailable,
+}
+
+fn destination(p: &Playback, selected: &Selection) -> Destination {
+    if !p
+        .defaults
+        .iter()
+        .all(|d| d.as_ref().is_some_and(|id| p.available(id)))
+    {
+        return Destination::Unavailable;
+    }
+    let matches = |index: usize| selected.iter().filter(|id| **id == selected[index]).count() == 1;
+    let [games, media, calls] = &p.defaults;
+    if games == media && games == &selected[0] && calls == &selected[1] && matches(0) && matches(1)
+    {
+        Destination::Headset
+    } else if games != media || games != calls {
+        Destination::Mixed
+    } else if games == &selected[2] && matches(2) {
+        Destination::Speakers
+    } else {
+        Destination::Other
+    }
+}
+
+// Coordinates are fractions of the Studio area, measured from the layer center.
+fn layer(name: &'static str, x: f32, y: f32, w: f32, h: f32) -> impl IntoElement {
+    img(name)
+        .absolute()
+        .left(relative(x - w / 2.))
+        .top(relative(y - h / 2.))
+        .w(relative(w))
+        .h(relative(h))
+        .object_fit(ObjectFit::Fill)
+}
+
+// Store progress on the window so reopening never replays an old switch.
+#[derive(Default)]
+struct Transition {
+    target: Option<f32>,
+    start: Option<(std::time::Instant, f32)>,
+}
+impl Transition {
+    fn frame(
+        &mut self,
+        target: Option<f32>,
+        now: std::time::Instant,
+        reduced: bool,
+    ) -> Option<f32> {
+        let previous = std::mem::replace(&mut self.target, target);
+        let (Some(from), Some(to)) = (previous, target) else {
+            self.start = None;
+            return target;
+        };
+        if reduced {
+            self.start = None;
+            return target;
+        }
+        let current = match self.start {
+            Some((at, value)) => {
+                let t = (now.duration_since(at).as_secs_f32() / 0.46).min(1.);
+                if t >= 1. {
+                    self.start = None;
+                    from
+                } else {
+                    value + (from - value) * t * t * (3. - 2. * t)
+                }
+            }
+            None => from,
+        };
+        if from != to {
+            self.start = Some((now, current));
+        }
+        Some(current)
+    }
+}
+impl Preview {
+    fn switch_view(&mut self) {
+        match self.demo {
+            Some(ConnectionState::Connected) => self.demo = Some(ConnectionState::Disconnected),
+            Some(_) => self.demo = Some(ConnectionState::Connected),
+            None => self.open_panel(settings::Panel::Roles),
+        }
+    }
+    // A standalone, synthetic preview never creates a tray or starts the monitor.
+    pub fn demo_scene(
+        &self,
+        link: ConnectionState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let mut p = Playback::default();
+        p.devices = ["game", "chat", "desk"]
+            .map(|key| headset_switcher::Device {
+                id: key.to_owned(),
+                name: if key == "desk" {
+                    "PreSonus Eris 3.5"
+                } else {
+                    key
+                }
+                .into(),
+                state: "active",
+            })
+            .into();
+        p.defaults = p.preview(link, &self.selected).unwrap();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(PINE))
+            .text_color(rgb(DUST))
+            .text_sm()
+            .child(title_bar(
+                window,
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child("Studio preview")
+                    .child(
+                        button(
+                            "simulate",
+                            if link == ConnectionState::Disconnected {
+                                "Show headset"
+                            } else {
+                                "Show speakers"
+                            },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.switch_view();
+                            cx.notify()
+                        })),
+                    ),
+            ))
+            .child(self.studio(&p, link, window, cx))
+    }
+
+    pub fn studio(
+        &self,
+        p: &Playback,
+        link: ConnectionState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let dest = destination(p, &self.selected);
+        let width = f32::from(window.viewport_size().width);
+        let unit = (width / 100.)
+            .min(f32::from(window.viewport_size().height) / 64.)
+            .max(6.);
+        let (title, subtitle) = match dest {
+            Destination::Headset => ("Headset", "BlackShark V3 Pro for Xbox"),
+            Destination::Speakers => ("Speakers", p.label(&p.defaults[0])),
+            Destination::Mixed => ("Mixed outputs", "Windows roles use different devices"),
+            Destination::Other => ("Other output", p.label(&p.defaults[0])),
+            Destination::Unavailable => ("Unavailable", "Check Windows playback devices"),
+        };
+        let mut scene = div()
+            .relative()
+            .overflow_hidden()
+            .flex_1()
+            .min_h(px(280.))
+            .child(layer("studio.png", 0.5, 0.5, 1., 1.));
+        let height = f32::from(window.viewport_size().height) - 120.;
+        let scale = window.scale_factor();
+        let product = |path: &'static str, x: f32, y: f32, w: f32| {
+            img(closest(path, width.min(height * 24. / 13.) * w * scale))
+                .absolute()
+                .left(relative(x - w / 2.))
+                .top(relative(y - w * 12. / 13.))
+                .w(relative(w))
+                .h(relative(w * 24. / 13.))
+        };
+        let target = match dest {
+            Destination::Headset => Some(0.),
+            Destination::Speakers => Some(1.),
+            _ => None,
+        };
+        let now = std::time::Instant::now();
+        let motion = window.use_state(cx, |_, _| Transition::default());
+        let reduced = cx.reduce_motion();
+        let frame = motion.update(cx, |state, _| state.frame(target, now, reduced));
+        if frame != target {
+            window.request_animation_frame();
+        }
+        if let Some(t) = frame {
+            scene = scene.child(layer(
+                "glow.png",
+                0.71 - 0.03 * t,
+                0.52,
+                0.77 + 0.11 * t,
+                1.66,
+            ));
+            let group = |opacity: f32| div().absolute().inset_0().opacity(opacity);
+            // Keep each product at its resting height and scale. Its shadows
+            // travel the same distance so the whole group slides as one.
+            let travel = 0.09;
+            if t < 1. {
+                let x = -travel * t;
+                scene = scene.child(
+                    group(1. - t)
+                        .child(layer("shadow.png", 0.71 + x, 0.92, 0.64, 0.22))
+                        .child(product("headset", 0.68 + x, 0.45, 0.58)),
+                );
+            }
+            if t > 0. {
+                let x = travel * (1. - t);
+                scene = scene.child(
+                    group(t)
+                        .child(layer("shadow.png", 0.56 + x, 0.88, 0.44, 0.24))
+                        .child(layer("shadow.png", 0.81 + x, 0.88, 0.44, 0.24))
+                        .child(product("speakers", 0.685 + x, 0.52, 0.54)),
+                );
+            }
+        } else {
+            scene = scene.child(layer("glow.png", 0.91, 0.5, 0.9, 1.8));
+        }
+        let wireless = match link {
+            ConnectionState::Connected => "Headset connected",
+            ConnectionState::Disconnected => "Headset disconnected",
+            ConnectionState::Unknown => "Wireless status unknown",
+        };
+        let illustrated = matches!(dest, Destination::Headset | Destination::Speakers);
+        let info = div()
+            .absolute()
+            .left(relative(0.05))
+            .top(relative(0.21))
+            .w(relative(if illustrated { 0.38 } else { 0.84 }))
+            .child(
+                div()
+                    .text_size(px(unit * 1.65))
+                    .text_color(rgb(SAGE))
+                    .child("W I N D O W S   D E F A U L T"),
+            )
+            .child(
+                div()
+                    .mt_3()
+                    .text_size(px(unit * 8.4))
+                    .line_height(px(unit * 10.))
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(px(unit * 2.75))
+                    .truncate()
+                    .child(subtitle.to_owned()),
+            )
+            .child(
+                div()
+                    .mt_5()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(unit * 2.))
+                    .child(
+                        div()
+                            .size_3()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(rgb(SAGE))
+                            .when(link == ConnectionState::Connected, |d| d.bg(rgb(SAGE))),
+                    )
+                    .child(wireless),
+            );
+        let label = |i: usize| {
+            let id = &p.defaults[i];
+            if id.as_ref().is_some_and(|key| p.available(key)) {
+                let mut indices = self.selected.iter().enumerate().filter(|(_, v)| *v == id);
+                if let Some((index, _)) = indices.next()
+                    && indices.next().is_none()
+                {
+                    return TARGETS[index].to_string();
+                }
+                return p.label(id).to_owned();
+            }
+            "Unavailable".into()
+        };
+        let summary = |name: &'static str, value: String| {
+            div().flex().flex_1().min_w_0().gap_3().child(name).child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(rgb(SAGE))
+                    .child(value),
+            )
+        };
+        let footer = div()
+            .flex()
+            .items_center()
+            .px_5()
+            .py_3()
+            .gap_4()
+            .border_t_1()
+            .border_color(rgb(FERN))
+            .child(summary(
+                "Games & media",
+                if p.defaults[0] == p.defaults[1] {
+                    label(0)
+                } else {
+                    "Split".into()
+                },
+            ))
+            .child(summary("Voice calls", label(2)))
+            .child(
+                div()
+                    .id("details")
+                    .cursor_pointer()
+                    .p_2()
+                    .hover(|s| s.text_color(rgb(SAGE)))
+                    .child(if self.demo.is_some() {
+                        "Switch preview   ›"
+                    } else {
+                        "Output details   ›"
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.switch_view();
+                        cx.notify()
+                    })),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .child(scene.child(info))
+            .child(footer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn motion_reverses_without_jumping_and_skips_reduced_motion() {
+        let mut state = Transition::default();
+        let now = std::time::Instant::now();
+        let half = now + std::time::Duration::from_millis(230);
+        assert_eq!(state.frame(Some(0.), now, false), Some(0.));
+        assert_eq!(state.frame(Some(1.), now, false), Some(0.));
+        assert_eq!(state.frame(Some(1.), half, false), Some(0.5));
+        assert_eq!(state.frame(Some(0.), half, false), Some(0.5));
+        assert_eq!(state.frame(Some(0.), half, true), Some(0.));
+        assert_eq!(state.frame(None, half, false), None);
+        assert_eq!(state.frame(Some(1.), half, false), Some(1.));
+    }
+
+    #[test]
+    fn raster_sizes_follow_display_pixels() {
+        assert_eq!(closest("mark", 36.), "mark-36.png");
+        assert_eq!(closest("mark", 54.), "mark-54.png");
+        assert_eq!(closest("headset", 144.), "headset-144.png");
+        assert_eq!(closest("headset", 557.), "headset-544.png");
+        assert_eq!(closest("speakers", 1037.), "speakers-1254.png");
+    }
+
+    #[test]
+    fn artwork_follows_verified_roles() {
+        let ids = ["game", "chat", "desk", "external"];
+        let mut p = Playback {
+            devices: ids
+                .map(|id| headset_switcher::Device {
+                    id: id.into(),
+                    name: "Speakers".into(),
+                    state: "active",
+                })
+                .into(),
+            ..Default::default()
+        };
+        let selected = ["game", "chat", "desk"].map(|s| Some(s.into()));
+        for (defaults, expected) in [
+            (["game", "game", "chat"], Destination::Headset),
+            (["desk"; 3], Destination::Speakers),
+            (["external"; 3], Destination::Other),
+            (["game", "desk", "chat"], Destination::Mixed),
+            (["desk", "desk", "chat"], Destination::Mixed),
+            (["missing"; 3], Destination::Unavailable),
+        ] {
+            p.defaults = defaults.map(|s| Some(s.into()));
+            assert_eq!(destination(&p, &selected), expected);
+        }
+        p.defaults = std::array::from_fn(|_| None);
+        assert_eq!(
+            destination(&p, &Selection::default()),
+            Destination::Unavailable
+        );
+    }
+}

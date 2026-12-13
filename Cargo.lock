@@ -1954,6 +1954,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+ "image",
  "serde_json",
  "tray-icon",
  "windows 0.62.2",

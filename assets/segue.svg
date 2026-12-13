@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Segue</title>
+  <rect width="256" height="256" rx="56" fill="#344E41"/>
+  <path fill="#A3B18A" d="M194 42 V76 L96 100 L133 111 L125 145 L86 134 C50 124 49 77 85 68 Z"/>
+  <path fill="#DAD7CD" d="M62 214 V180 L160 156 L122 145 L130 110 L170 122 C206 132 207 179 171 188 Z"/>
+</svg>

@@ -28,4 +28,5 @@ windows-core = "0.62.2"
 winreg = "0.56"
 
 [build-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 winresource = { version = "0.1.34", default-features = false }

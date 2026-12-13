@@ -1,8 +1,8 @@
-﻿# Headset Switcher tasks
+# Headset Switcher tasks
 
 This checklist covers the **Razer BlackShark V3 Pro for Xbox** with its [2.4 GHz USB receiver](hardware.md#receiver-compatibility) on Windows.
 
-**Next, rework the settings UI using the [chosen palette](design.md#step-5-color-palette).** Also check sustained 3-second polling with Synapse running, resume, and manual overrides. See the [initial switching results](hardware.md#automatic-switching-observations).
+**Next, verify [motion and accessibility](#54-motion-and-verification).** Also check sustained 3-second polling with Synapse running, resume, and manual overrides. See the [initial switching results](hardware.md#automatic-switching-observations).
 
 Work through the sections in order. The routing tests and GPUI preview can use simulated connection states while hardware investigation continues. Enable automatic switching only after reliable detection and role-specific changes have both been verified.
 
@@ -39,14 +39,40 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 - [x] Verify Windows sign-in with startup enabled and the headset already on. Confirm Game/Game/Chat.
 - [x] Disable startup and verify the app stays closed after signing back in.
 
-## 5. Rework the settings UI
+## 5. Build the Segue Studio interface
 
-- [ ] Apply the [five-color palette](design.md#step-5-color-palette) throughout the app, including status, assignments, settings, and interaction states.
+- [x] Choose the Segue name, two-tone S and [Studio design](design.md#segue-studio). Save the [approved headset mockup](segue-studio.png).
 
-- [ ] Simplify first-run setup so users can choose Game, Chat, and fallback speakers and review their selections.
-- [ ] Make the wireless status and active outputs easy to see at a glance. Keep per-role details available for troubleshooting.
-- [ ] Explain when switching is paused and how to resolve missing or ambiguous outputs.
-- [ ] Make launch-at-sign-in settings and tray behavior clear. Verify keyboard navigation, text contrast, and layout at different Windows display scales.
+### 5.1 Brand and artwork
+
+- [x] Draw the [two-tone S](../assets/segue.svg) and export a [1024 px PNG](../assets/segue.png) and [multi-size Windows icon](../assets/segue.ico).
+- [ ] Check the tray silhouette at 16 and 20 px on actual light and dark Windows taskbars after integration.
+- [x] Mock up the [speakers view](segue-speakers.png) with matching perspective and lighting.
+- [x] Prepare transparent [BlackShark](../assets/blackshark-v3-pro.png) and [Eris 3.5](../assets/eris-3-5.png) renders without glow or floor shadows. The speaker pair shares one image with a transparent gap at the midpoint.
+- [x] Create separate [Studio lighting layers](design.md#studio-lighting) and preview both products with their shadows.
+- [ ] Verify redistribution rights for both generated product images and their visible logos before release.
+- [x] Apply Segue to the window, executable icon and tray. Preserve existing assignments, single-instance detection and sign-in identifiers.
+- [ ] Verify upgrade behavior and check for duplicate startup entries.
+
+### 5.2 Main window
+
+- [ ] Define shared GPUI styles for the [palette](design.md#step-5-color-palette), typography, spacing, icons, hover, focus and disabled states.
+- [x] Build the header, product view and footer against simulated headset and speaker states. Compare both with the approved composition before wiring in live data.
+- [x] Show actual defaults separately from wireless status and proposed changes. Cover manual overrides, mixed roles, unavailable readings and partial writes in plain Rust tests.
+- [x] Connect the view to worker results. Expand Output details to show current and proposed values for Console, Multimedia and Communications.
+
+### 5.3 Setup and settings
+
+- [x] Replace the assignment grid with one review screen for Game, Chat and fallback speakers. Suggest only unambiguous matches, distinguish duplicate labels and require explicit confirmation before enabling switching.
+- [x] Show what enabling Auto-switch will change. Explain how to stop switching to edit assignments and how to resume afterward.
+- [x] Explain paused states inline. Offer refresh for unknown status and reconnect or reselect for missing or ambiguous outputs. Preserve current defaults while uncertain.
+- [x] Put launch at sign-in in Settings. Explain quiet startup, closing to the tray and quitting. Keep startup opt-in.
+
+### 5.4 Motion and verification
+
+- [x] Animate the product, lighting and shadow together after confirmed switches. Handle rapid reversals from the current frame and avoid replay on polling or window reopen.
+- [ ] Honor reduced motion. Check keyboard navigation, visible focus, contrast, long device names and layout at 100%, 125%, 150% and 200% Windows scaling.
+- [ ] Exercise setup, switching, pause, recovery and override scenarios with simulated data. Verify real hardware separately using the [acceptance checklist](hardware.md#acceptance-checks-for-the-eventual-app).
 
 ## 6. Verify the first release
 

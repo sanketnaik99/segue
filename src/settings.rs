@@ -1,0 +1,514 @@
+use super::*;
+use gpui::{Div, img};
+use headset_switcher::Device;
+
+#[derive(Default, Clone, Copy, PartialEq)]
+pub enum Panel {
+    #[default]
+    Outputs,
+    Roles,
+    Preferences,
+}
+
+fn suggestions(p: &Playback, saved: &Selection) -> Selection {
+    let mut result = saved.clone();
+    for i in 0..2 {
+        if result[i].is_some() {
+            continue;
+        }
+        let expected = format!("Speakers (BlackShark V3 Pro XBOX - {})", TARGETS[i]);
+        let mut candidates = p
+            .devices
+            .iter()
+            .filter(|d| d.state == "active" && d.name.eq_ignore_ascii_case(&expected));
+        if let Some(d) = candidates.next()
+            && candidates.next().is_none()
+            && p.available(&d.id)
+            && !result.iter().flatten().any(|id| id == &d.id)
+        {
+            result[i] = Some(d.id.clone());
+        }
+    }
+    result
+}
+
+fn label(p: &Playback, id: &Option<String>) -> String {
+    let Some(id) = id else {
+        return "Choose a device".into();
+    };
+    if !p.available(id) {
+        return "Unavailable · Reconnect or choose again".into();
+    }
+    let device = p
+        .devices
+        .iter()
+        .find(|d| d.id == *id && d.state == "active")
+        .unwrap();
+    if p.devices.iter().filter(|d| d.name == device.name).count() > 1 {
+        let mut ids: Vec<_> = p
+            .devices
+            .iter()
+            .filter(|d| d.name == device.name)
+            .map(|d| &d.id)
+            .collect();
+        ids.sort();
+        let index = ids.iter().position(|key| *key == id).unwrap() + 1;
+        format!("{} · Device {index}", device.name)
+    } else {
+        device.name.clone()
+    }
+}
+
+fn heading(title: &'static str, description: impl Into<String>) -> Div {
+    div()
+        .mb_4()
+        .child(div().text_3xl().child(title))
+        .child(div().mt_1().child(description.into()))
+}
+
+impl Preview {
+    pub fn setup_preview() -> Self {
+        let devices = [
+            "Speakers (BlackShark V3 Pro XBOX - Game)",
+            "Speakers (BlackShark V3 Pro XBOX - Chat)",
+            "PreSonus Eris 3.5",
+            "Display audio",
+            "Display audio",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| Device {
+            id: i.to_string(),
+            name: name.into(),
+            state: "active",
+        })
+        .collect();
+        Self {
+            simulated: true,
+            snapshot: Some(Ok((
+                Playback {
+                    devices,
+                    defaults: std::array::from_fn(|_| Some("2".into())),
+                },
+                ConnectionState::Connected,
+            ))),
+            ..Default::default()
+        }
+    }
+    pub fn open_panel(&mut self, panel: Panel) {
+        self.details = true;
+        self.panel = panel;
+        self.picker = None;
+    }
+    fn confirm(&mut self, enable: bool, cx: &mut Context<Self>) {
+        if self.busy || self.automatic() {
+            return;
+        }
+        let Some(Ok((p, link))) = &mut self.snapshot else {
+            return;
+        };
+        let choices = self
+            .draft
+            .clone()
+            .unwrap_or_else(|| suggestions(p, &self.selected));
+        if !ready(p, &choices) {
+            return;
+        }
+        if !self.simulated
+            && let Err(e) = settings_path().and_then(|path| save(&path, &choices))
+        {
+            self.warning = Some(format!("Could not save outputs. {e}"));
+            cx.notify();
+            return;
+        }
+        if self.simulated
+            && enable
+            && let Ok(changes) = p.preview(*link, &choices)
+        {
+            for (current, new) in p.defaults.iter_mut().zip(changes) {
+                if new.is_some() {
+                    *current = new
+                }
+            }
+        }
+        self.warning = None;
+        self.failure = None;
+        self.selected = choices;
+        self.draft = None;
+        self.picker = None;
+        self.details = false;
+        if enable {
+            self.toggle(cx)
+        }
+        cx.notify()
+    }
+
+    pub fn settings(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let mut rail = div()
+            .w(px(190.))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .p_4()
+            .gap_2()
+            .bg(rgb(0x203c34))
+            .child(
+                div()
+                    .mt_2()
+                    .mb_2()
+                    .text_xs()
+                    .text_color(rgb(SAGE))
+                    .child("S E T T I N G S"),
+            );
+        for (id, title, panel) in [
+            ("outputs", "Audio outputs", Panel::Outputs),
+            ("roles", "Output details", Panel::Roles),
+            ("prefs", "Preferences", Panel::Preferences),
+        ] {
+            rail = rail.child(
+                button(id, title)
+                    .bg(gpui::transparent_black())
+                    .when(self.panel == panel, |s| {
+                        s.bg(rgb(SAGE)).text_color(rgb(PINE))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_panel(panel);
+                        cx.notify()
+                    })),
+            );
+        }
+        let data = self.snapshot.as_ref().and_then(|r| r.as_ref().ok());
+        let status = match data.map(|(_, l)| l) {
+            Some(ConnectionState::Connected) => "Headset connected",
+            Some(ConnectionState::Disconnected) => "Headset disconnected",
+            Some(ConnectionState::Unknown) => "Link unknown",
+            None => "Checking devices",
+        };
+        rail = rail
+            .child(div().flex_1())
+            .child(img(raster("headset", 144., window)).w_full().h(px(144.)))
+            .child(div().text_center().text_sm().child(status));
+        let page = div()
+            .id("settings-page")
+            .flex_1()
+            .min_w_0()
+            .overflow_y_scroll()
+            .p_6();
+        let body = if self.panel == Panel::Preferences {
+            self.preferences(cx)
+        } else if let Some((p, link)) = data {
+            let choices = self
+                .draft
+                .clone()
+                .unwrap_or_else(|| suggestions(p, &self.selected));
+            if self.panel == Panel::Roles {
+                roles(p, *link, &choices)
+            } else {
+                self.outputs(p, *link, &choices, cx)
+            }
+        } else {
+            let error = self.snapshot.as_ref().and_then(|s| s.as_ref().err());
+            heading(
+                "Audio outputs",
+                error.map_or("Reading playback devices…".into(), |e| {
+                    format!("Playback unavailable. {e}")
+                }),
+            )
+        };
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .child(rail)
+            .child(page.child(body))
+    }
+
+    fn outputs(
+        &self,
+        p: &Playback,
+        link: ConnectionState,
+        choices: &Selection,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let automatic = self.automatic();
+        let setup = self.selected.iter().any(Option::is_none);
+        let valid = ready(p, choices);
+        let mut body = div().child(heading(
+            if setup {
+                "Set up your audio"
+            } else {
+                "Audio outputs"
+            },
+            if automatic {
+                "Stop auto-switch to edit devices. Windows keeps the current defaults."
+            } else {
+                "Choose where games and calls play when your headset connects or disconnects."
+            },
+        ));
+        for (i, description) in ["Games & media", "Voice calls", "Headset off"]
+            .iter()
+            .enumerate()
+        {
+            let expanded = self.picker == Some(i);
+            let mut row = div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .py_3()
+                .border_t_1()
+                .border_color(rgb(FERN))
+                .child(
+                    div()
+                        .w(px(116.))
+                        .flex_none()
+                        .child(div().text_lg().child(TARGETS[i]))
+                        .child(div().text_xs().child(*description)),
+                );
+            let suggestion =
+                self.draft.is_none() && self.selected[i].is_none() && choices[i].is_some();
+            let value = div()
+                .flex_1()
+                .min_w_0()
+                .child(label(p, &choices[i]))
+                .when(suggestion, |s| s.child(div().text_xs().child("Suggested")));
+            if automatic {
+                row = row.child(value)
+            } else {
+                row = row.child(
+                    div()
+                        .id(("choose", i))
+                        .tab_index(0)
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .p_3()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(rgb(if expanded { DUST } else { FERN }))
+                        .bg(rgb(HUNTER))
+                        .hover(|s| s.border_color(rgb(SAGE)))
+                        .focus_visible(|s| s.border_color(rgb(DUST)))
+                        .child(value)
+                        .child(if expanded { "−" } else { "⌄" })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.picker = (!expanded).then_some(i);
+                            cx.notify()
+                        })),
+                );
+            }
+            body = body.child(row);
+            if expanded && !automatic {
+                let mut menu = div().mb_3().rounded_md().p_2().bg(rgb(0x203c34));
+                for (index, d) in p
+                    .devices
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, d)| d.state == "active")
+                {
+                    let id = Some(d.id.clone());
+                    let used = choices.iter().position(|other| other == &id);
+                    let selectable = p.available(&d.id) && used.is_none_or(|slot| slot == i);
+                    let mut next = choices.clone();
+                    next[i] = id.clone();
+                    let hint = if !p.available(&d.id) {
+                        "Ambiguous"
+                    } else if used == Some(i) {
+                        "Selected"
+                    } else {
+                        used.map_or("", |slot| TARGETS[slot])
+                    };
+                    menu = menu.child(
+                        div()
+                            .id(("device", index))
+                            .flex()
+                            .gap_2()
+                            .p_2()
+                            .rounded_md()
+                            .child(div().flex_1().min_w_0().child(label(p, &id)))
+                            .child(hint)
+                            .when(selectable, |s| {
+                                s.tab_index(0)
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(rgb(HUNTER)))
+                                    .focus_visible(|s| s.bg(rgb(HUNTER)))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.draft = Some(next.clone());
+                                        this.picker = None;
+                                        cx.notify()
+                                    }))
+                            }),
+                    );
+                }
+                if choices[i].is_some() {
+                    let mut cleared = choices.clone();
+                    cleared[i] = None;
+                    menu = menu.child(button("clear", "Clear selection").on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            this.draft = Some(cleared.clone());
+                            this.picker = None;
+                            cx.notify()
+                        },
+                    )));
+                }
+                body = body.child(menu);
+            }
+        }
+        let message = match p.preview(link, choices) {
+            Err(e) => format!("Switching paused · {e}"),
+            Ok(_) if !valid && !automatic => {
+                "Choose three distinct active devices to continue.".into()
+            }
+            Ok(_) if automatic => {
+                "Auto-switch is on. Segue checks the headset every three seconds.".into()
+            }
+            Ok(changes) if changes.iter().all(Option::is_none) => {
+                "Windows defaults already match. Auto-switch follows future headset changes.".into()
+            }
+            Ok(_) if link == ConnectionState::Connected => {
+                "Enabling now sends games and media to Game and calls to Chat.".into()
+            }
+            Ok(_) => "Enabling now sends games, media and calls to Speakers.".into(),
+        };
+        body = body.child(
+            div()
+                .mt_2()
+                .py_3()
+                .border_t_1()
+                .border_color(rgb(FERN))
+                .child(message),
+        );
+        let mut actions = div().flex().flex_wrap().gap_2().mt_2();
+        if automatic {
+            actions = actions.child(
+                button("stop", "Stop auto-switch")
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
+            )
+        } else if valid {
+            actions = actions
+                .child(
+                    button("enable", "Save & enable auto-switch")
+                        .bg(rgb(DUST))
+                        .text_color(rgb(PINE))
+                        .on_click(cx.listener(|this, _, _, cx| this.confirm(true, cx))),
+                )
+                .child(
+                    button("save", "Save only")
+                        .on_click(cx.listener(|this, _, _, cx| this.confirm(false, cx))),
+                );
+        }
+        body.child(actions)
+    }
+
+    fn preferences(&self, _cx: &mut Context<Self>) -> Div {
+        let page = div().child(heading(
+            "Preferences",
+            "Manage how Segue runs in the background.",
+        ));
+        #[cfg(windows)]
+        let page = page
+            .child(
+                div()
+                    .mt_4()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().flex_1().text_lg().child("Launch at Windows sign-in"))
+                    .child(
+                        button(
+                            "startup",
+                            if self.startup {
+                                "Disable at sign-in"
+                            } else {
+                                "Enable at sign-in"
+                            },
+                        )
+                        .on_click(_cx.listener(|this, _, _, cx| this.toggle_startup(cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .mt_2()
+                    .child("Starts quietly with automatic switching using your saved outputs."),
+            )
+            .children(self.startup_error.clone());
+        page.child(div().mt_6().pt_4().border_t_1().border_color(rgb(FERN)).text_lg().child("System tray"))
+    .child(div().mt_2().child("Closing the window keeps Segue running. Double-click the tray icon to reopen it, or choose Quit to end this session."))
+    }
+}
+
+pub fn ready(p: &Playback, choices: &Selection) -> bool {
+    [ConnectionState::Connected, ConnectionState::Disconnected]
+        .into_iter()
+        .all(|link| p.preview(link, choices).is_ok())
+}
+
+fn roles(p: &Playback, link: ConnectionState, choices: &Selection) -> Div {
+    let result = p.preview(link, choices);
+    let mut body = div().child(heading(
+        "Output details",
+        "Compare Windows defaults with the proposed outputs for this headset state.",
+    ));
+    if let Err(reason) = &result {
+        body = body.child(format!("Paused · {reason}"))
+    }
+    for (i, role) in ROLES.iter().enumerate() {
+        let next = match &result {
+            Err(_) => "Paused".into(),
+            Ok(changes) if changes[i].is_none() => "No change".into(),
+            Ok(changes) => label(p, &changes[i]),
+        };
+        let current = if p.defaults[i].is_none() {
+            "No default".into()
+        } else {
+            label(p, &p.defaults[i])
+        };
+        body = body.child(
+            div()
+                .mt_3()
+                .pt_3()
+                .border_t_1()
+                .border_color(rgb(FERN))
+                .child(div().text_lg().child(*role))
+                .child(format!("Current · {current}"))
+                .child(format!("Proposed · {next}")),
+        );
+    }
+    body
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> Playback {
+        Preview::setup_preview().snapshot.unwrap().unwrap().0
+    }
+    #[test]
+    fn only_unique_headset_outputs_are_suggested() {
+        let mut p = fixture();
+        let empty = Selection::default();
+        let mut choices = suggestions(&p, &empty);
+        assert_eq!(choices, [Some("0".into()), Some("1".into()), None]);
+        assert!(!ready(&p, &choices));
+        choices[2] = Some("2".into());
+        assert!(ready(&p, &choices));
+        p.devices[3].name = p.devices[0].name.clone();
+        assert_eq!(suggestions(&p, &empty)[0], None);
+        assert_eq!(suggestions(&p, &choices), choices);
+        p.devices.remove(2);
+        assert!(!ready(&p, &choices));
+        assert_eq!(suggestions(&p, &choices), choices);
+    }
+
+    #[test]
+    fn labels_distinguish_duplicates_across_reordering() {
+        let mut p = fixture();
+        let id = Some("3".to_string());
+        let first = label(&p, &id);
+        assert_ne!(first, label(&p, &Some("4".into())));
+        p.devices.reverse();
+        assert_eq!(first, label(&p, &id));
+    }
+}

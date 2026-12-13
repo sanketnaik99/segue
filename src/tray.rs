@@ -12,7 +12,7 @@ fn icon() -> Result<Icon, tray_icon::BadIcon> {
 }
 
 #[test]
-fn embedded_headset_icon_loads() {
+fn embedded_segue_icon_loads() {
     icon().unwrap();
 }
 pub fn create() -> Result<TrayIcon, Box<dyn std::error::Error>> {
@@ -20,7 +20,7 @@ pub fn create() -> Result<TrayIcon, Box<dyn std::error::Error>> {
     menu.append(&MenuItem::with_id("open", "Open", true, None))?;
     menu.append(&MenuItem::with_id("quit", "Quit", true, None))?;
     Ok(TrayIconBuilder::new()
-        .with_tooltip("Headset Switcher")
+        .with_tooltip("Segue")
         .with_icon(icon()?)
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
