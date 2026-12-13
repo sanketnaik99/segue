@@ -1,6 +1,8 @@
 ﻿# Headset Switcher tasks
 
-**Next, test opt-in automatic switching during real power cycles and resume.** Check for link resets with Synapse running and verify that manual defaults persist between events.
+This checklist covers the **Razer BlackShark V3 Pro for Xbox** with its [2.4 GHz USB receiver](hardware.md#receiver-compatibility) on Windows.
+
+**Next, verify sustained 3-second polling with Synapse running.** Repeat the resume and manual override checks at this interval. See the [initial switching results](hardware.md#automatic-switching-observations).
 
 Work through the sections in order. The routing tests and GPUI preview can use simulated connection states while hardware investigation continues. Enable automatic switching only after reliable detection and role-specific changes have both been verified.
 

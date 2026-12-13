@@ -1,4 +1,10 @@
-# BlackShark V3 Pro hardware notes
+# Razer BlackShark V3 Pro for Xbox hardware notes
+
+## Receiver compatibility
+
+These observations apply to the Xbox model's 2.4 GHz USB receiver on Windows. The [detector](../src/platform.rs) matches Razer vendor ID `1532`, product ID `0A55`, and HID interface `05`. The [reply decoder](../src/receiver_report.rs) expects this receiver's report format. These are model identifiers shared by devices, not individual endpoint IDs.
+
+The probe reports `Disconnected` when USB enumeration succeeds but finds no matching receiver. Multiple matching receivers produce `Unknown`. Neither result establishes the state of a different headset.
 
 ## First observation
 
@@ -72,6 +78,12 @@ After restarting the app, the user confirmed that Game, Chat, and Realtek speake
 On December 13, 2026, setting Console through the undocumented PolicyConfig interface also moved Multimedia on this PC. Communications stayed on Chat. The test stopped on this unexpected pairing and restored the originals. The revised test accepts paired changes only when both media roles match the plan.
 
 Using simulated connection states with real Windows writes, the test verified Game/Game/Chat, then Realtek for all three roles. Both the test and the separate playback inspector confirmed restoration to Realtek/Realtek/Chat. No audio playback or continuous wireless monitoring was tested in this check.
+
+## Automatic switching observations
+
+With 15-second polling, the user confirmed speaker fallback, headset reconnection, and preservation of a manual speaker selection across sleep and resume. A subsequent headset power cycle restored Game playback.
+
+With 3-second polling, the user estimated that speaker fallback took under three seconds and reconnection took about three seconds. No interruptions were reported during initial listening. Long-term stability and concurrent Synapse queries remain unverified.
 
 ## Acceptance checks for the eventual app
 

@@ -1,10 +1,20 @@
 # Headset Switcher
 
-A Windows desktop app in Rust and GPUI for the Razer BlackShark V3 Pro. The goal is to put on the headset for games and calls, then turn it off and hear everything through the speakers without opening Windows Sound settings.
+A Windows desktop app that switches playback between your **Razer BlackShark V3 Pro for Xbox** and your speakers when the headset connects or disconnects.
 
-## Planned behavior
+## Compatibility
 
-The app will start in the background when you sign in to Windows. After you choose the three outputs once, it will manage the [Windows playback roles](https://learn.microsoft.com/en-us/windows/win32/coreaudio/device-roles) as follows.
+Automatic switching currently supports only the Xbox model on Windows using its **2.4 GHz USB receiver** and separate Game and Chat outputs. Other Razer models, other brands, Bluetooth connections, and wired USB connections are unsupported. Your fallback speakers can be any brand.
+
+Windows may list other headsets in the output picker. Selecting one changes where audio goes, but the app still checks only the [Xbox receiver](docs/hardware.md#receiver-compatibility). If that receiver is absent, the app reports `Disconnected` and automatic switching can send audio to your speakers.
+
+### Future headset support
+
+The app could support more Razer models and other brands by adding a [connection detector](docs/design.md#supported-hardware) for each model or family of headsets. These detectors could share the existing Windows playback switching code. Headsets with a single playback output would also need an option to route games and calls to the same device.
+
+## Playback routing
+
+When you enable automatic switching, the app manages the [Windows playback roles](https://learn.microsoft.com/en-us/windows/win32/coreaudio/device-roles) as follows.
 
 | Headset | Games and system sounds | Music and video | Voice calls |
 | --- | --- | --- | --- |

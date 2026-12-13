@@ -2,6 +2,12 @@
 
 This is the implementation plan. The [first hardware check](hardware.md) established that Windows can expose both playback devices while the headset is off.
 
+## Supported hardware
+
+The Windows playback picker and routing policy use endpoint IDs. Wireless detection is specific to the [Razer BlackShark V3 Pro for Xbox receiver](hardware.md#receiver-compatibility). Selecting a different output does not change which receiver the app monitors.
+
+Supporting another headset requires a verified way to detect its connection and associate it with the selected outputs. A headset with one playback output would also need a routing option that lets Game and Chat share a device.
+
 ## Routing decisions
 
 The app needs two independent facts. Is the headset linked to the receiver? Which of the three chosen playback devices are available? Evaluate the following rules after device changes settle.
