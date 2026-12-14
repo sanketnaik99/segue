@@ -1,0 +1,21 @@
+name: Windows build
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Build app
+        run: cargo +stable build --locked
+
+      - name: Run tests
+        run: cargo +stable test --locked --all-targets

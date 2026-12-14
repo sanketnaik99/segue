@@ -6,7 +6,7 @@ macro_rules! line_icon {
         concat!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#, $shapes, "</svg>").as_bytes()
     };
 }
-const GEAR: &[u8] = line_icon!(
+pub(crate) const GEAR: &[u8] = line_icon!(
     r#"<path d="M10 2h4l.6 2.6 2.1 1.2 2.6-.7 2 3.5-1.9 1.9v3l1.9 1.9-2 3.5-2.6-.7-2.1 1.2L14 22h-4l-.6-2.6-2.1-1.2-2.6.7-2-3.5 1.9-1.9v-3L2.7 8.6l2-3.5 2.6.7 2.1-1.2Z"/><circle cx="12" cy="12" r="3.4"/>"#
 );
 const REFRESH: &[u8] = line_icon!(r#"<path d="M20 10a8 8 0 1 0-.9 6M20 4v6h-6"/>"#);
@@ -16,7 +16,7 @@ pub(super) const GAME: &[u8] = line_icon!(
 pub(super) const MIC: &[u8] = line_icon!(
     r#"<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0 M12 18v4 M9 22h6"/>"#
 );
-pub(super) const NEXT: &[u8] = line_icon!(r#"<path d="m9 5 7 7-7 7"/>"#);
+pub(crate) const NEXT: &[u8] = line_icon!(r#"<path d="m9 5 7 7-7 7"/>"#);
 const LINK: &[u8] = line_icon!(
     r#"<path d="M2 8q10-9 20 0 M5.5 12q6.5-6 13 0 M9 16q3-3 6 0"/><circle cx="12" cy="19.5" r="1" fill="black"/>"#
 );
@@ -26,7 +26,7 @@ const OFFLINE: &[u8] = line_icon!(
 const UNKNOWN: &[u8] =
     line_icon!(r#"<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3l-1 1v1 M12 17h.1"/>"#);
 
-pub(super) fn wireless_icon(link: ConnectionState) -> &'static [u8] {
+pub(crate) fn wireless_icon(link: ConnectionState) -> &'static [u8] {
     match link {
         ConnectionState::Connected => LINK,
         ConnectionState::Disconnected => OFFLINE,
@@ -60,9 +60,9 @@ struct Hover {
     motion: Transition<125>,
 }
 
-pub(super) fn control(
+pub(crate) fn control<T: 'static>(
     window: &mut Window,
-    cx: &mut Context<Preview>,
+    cx: &mut Context<T>,
     id: &'static str,
     label: &'static str,
 ) -> gpui::Stateful<gpui::Div> {
@@ -152,7 +152,7 @@ impl Preview {
         } else if !automatic && !self.busy {
             actions = actions.child(
                 control(window, cx, "refresh", "Refresh devices")
-                    .child(svg().data(REFRESH).size_5())
+                    .child(svg().text_color(rgb(DUST)).data(REFRESH).size_5())
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             );
         }
@@ -214,7 +214,7 @@ impl Preview {
                 .child(divider())
                 .child(
                     control(window, cx, "settings", "Settings")
-                        .child(svg().data(GEAR).size(px(22.)))
+                        .child(svg().text_color(rgb(DUST)).data(GEAR).size(px(22.)))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_panel(settings::Panel::Outputs);
                             cx.notify()

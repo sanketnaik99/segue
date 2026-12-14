@@ -37,7 +37,11 @@ Segue checks the Windows animation preference when the window opens or regains f
 
 ## System tray and Windows sign-in
 
-Closing settings leaves Segue in the notification area. Look for a two-tone S on a dark green tile, including under hidden icons. Double-click the icon or right-click and choose **Open**. Launching the app again also opens the existing settings window. Use **Quit** in the tray menu to stop monitoring and exit.
+Closing settings leaves Segue in the notification area. Look for a two-tone S on a dark green tile, including under hidden icons. Single-click the icon for a compact Studio panel near the clicked icon on its display. Escape or clicking away dismisses it. Double-click to open Segue, or right-click for the Windows menu. Launching the app again also opens the existing window.
+
+The tooltip and panel show Windows playback separately from the wireless link. With Auto-switch off, **Last check** shows the last reading. **Stop** lets an in-flight check finish and stops future checks. **Review** opens the assignments for confirmation. Choose **Quit Segue** from the right-click menu to exit.
+
+To try the tray safely, run `cargo run --locked -- --tray-preview`. This creates a separate **Segue preview** icon with simulated devices and opens its panel. Choose **Open Segue** to simulate a disconnect or reconnect. Quit the preview from its own panel or menu. It skips saved settings, Windows audio and sign-in registration.
 
 Sign-in launch is off by default. After saving all three outputs, open **Preferences** and choose **Enable at sign-in** to start quietly with automatic switching the next time you sign in. **Disable at sign-in** removes the current user's launch entry. Quitting affects only the current session.
 

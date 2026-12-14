@@ -58,6 +58,7 @@ struct Preview {
     startup_error: Option<String>,
     monitor: Option<headset_switcher::Monitor>,
     busy: bool,
+    stop_pending: bool,
     timer: Option<gpui::Task<()>>,
     failure: Option<String>,
     snapshot: Option<Result<(Playback, ConnectionState), String>>,
@@ -155,8 +156,11 @@ impl Preview {
             (snapshot, monitor, failure)
         });
         cx.spawn(async move |this, cx| {
-            let (snapshot, monitor, failure) = task.await;
+            let (snapshot, mut monitor, failure) = task.await;
             let _ = this.update(cx, |this, cx| {
+                if std::mem::take(&mut this.stop_pending) {
+                    monitor = None;
+                }
                 let changed = this.snapshot.as_ref() != Some(&snapshot)
                     || this.failure != failure
                     || this.automatic() != monitor.is_some();
@@ -301,6 +305,21 @@ fn open_settings(
 }
 
 fn main() {
+    #[cfg(windows)]
+    if std::env::args_os().any(|arg| arg == "--tray-preview") {
+        gpui_platform::application()
+            .with_assets(Assets)
+            .with_quit_mode(QuitMode::Explicit)
+            .run(|cx| {
+                let Ok(tray) = tray::create() else {
+                    cx.quit();
+                    return;
+                };
+                let view = cx.new(|_| Preview::studio_preview());
+                tray::run(cx, view, None, tray, false);
+            });
+        return;
+    }
     let setup_preview = std::env::args_os().any(|arg| arg == "--setup-preview");
     if setup_preview || std::env::args_os().any(|arg| arg == "--studio-preview") {
         gpui_platform::application()
@@ -366,7 +385,7 @@ fn main() {
                 preview
             });
             #[cfg(windows)]
-            tray::run(cx, view, instance, tray, quiet);
+            tray::run(cx, view, Some(instance), tray, quiet);
             #[cfg(not(windows))]
             open_settings(cx, view).detach_and_log_err(cx);
         });

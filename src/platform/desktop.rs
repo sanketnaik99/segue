@@ -121,3 +121,29 @@ fn manual_launch_signals_once_and_quiet_launch_stays_hidden() {
     drop(first);
     assert!(Instance::acquire_named(true, &name).unwrap().is_some());
 }
+
+/// Convert a physical tray click to the monitor ID and logical position used by GPUI on Windows.
+pub fn tray_position(x: i32, y: i32) -> Option<(u64, f32, f32)> {
+    use windows::Win32::{
+        Foundation::POINT,
+        Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint},
+        UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
+    };
+    // SAFETY: Called on the DPI-aware UI thread. The system owns the monitor handle.
+    // The DPI query writes only to these stack locals during the synchronous call.
+    let mut dx = 0;
+    let mut dy = 0;
+    let monitor = unsafe {
+        let handle = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).ok()?;
+        handle
+    };
+    // GPUI 0.3 uses the HMONITOR value as DisplayId. Never dereference or close it.
+    (dx > 0 && dy > 0).then(|| {
+        (
+            monitor.0 as u64,
+            x as f32 * 96. / dx as f32,
+            y as f32 * 96. / dy as f32,
+        )
+    })
+}

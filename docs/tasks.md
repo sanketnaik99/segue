@@ -69,7 +69,14 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 - [x] Explain paused states inline. Offer refresh for unknown status and reconnect or reselect for missing or ambiguous outputs. Preserve current defaults while uncertain.
 - [x] Put launch at sign-in in Settings. Explain quiet startup, closing to the tray and quitting. Keep startup opt-in.
 
-### 5.4 Motion and verification
+### 5.4 System tray
+
+- [x] Add a single-click Studio panel, a playback and wireless tooltip, and a native menu with Settings, Stop or Review, Open and Quit.
+- [x] Add a simulated tray preview and test independent wireless and playback status, paused monitoring and the review action.
+- [x] Polish the compact panel with Studio lighting, product shadows, shared hover controls and placement relative to the tray click. Check simulated headset and speaker renders.
+- [ ] Check tray clicks, focus dismissal, hidden icons, double-click, taskbar placement and scaling on Windows. Verify stopping during an active hardware check.
+
+### 5.5 Motion and verification
 
 - [x] Animate the product, lighting and shadow together after confirmed switches. Handle rapid reversals from the current frame and avoid replay on polling or window reopen.
 - [x] Read Windows animation preferences on open and activation, label picker controls for accessibility and test small-text contrast on solid surfaces.

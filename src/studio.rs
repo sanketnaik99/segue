@@ -1,5 +1,5 @@
 use super::*;
-mod controls;
+pub(crate) mod controls;
 use controls::*;
 use gpui::{ObjectFit, StyledImage, img, relative};
 use std::borrow::Cow;
@@ -149,7 +149,7 @@ pub const HUNTER: u32 = 0x3a5a40;
 pub const FERN: u32 = 0x588157;
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]
-enum Destination {
+pub(super) enum Destination {
     Headset,
     Speakers,
     Other,
@@ -157,7 +157,7 @@ enum Destination {
     Unavailable,
 }
 
-fn destination(p: &Playback, selected: &Selection) -> Destination {
+pub(super) fn destination(p: &Playback, selected: &Selection) -> Destination {
     if !p
         .defaults
         .iter()
@@ -180,7 +180,7 @@ fn destination(p: &Playback, selected: &Selection) -> Destination {
 }
 
 // Coordinates are fractions of the Studio area, measured from the layer center.
-fn layer(name: &'static str, x: f32, y: f32, w: f32, h: f32) -> impl IntoElement {
+pub(crate) fn layer(name: &'static str, x: f32, y: f32, w: f32, h: f32) -> impl IntoElement {
     img(name)
         .absolute()
         .left(relative(x - w / 2.))
