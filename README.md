@@ -2,6 +2,8 @@
 
 Segue is a Windows app that automatically switches playback between your **Razer BlackShark V3 Pro for Xbox** and your speakers. It checks the headset’s wireless connection because Windows can still show both headset outputs as available when the headset is off.
 
+![Segue Studio showing the connected headset, with Game for media and Chat for calls](docs/screenshots/studio-headset.jpg)
+
 ## What it does
 
 With Auto-switch enabled, Segue checks the wireless link every three seconds and sets the Windows playback defaults when the headset connects or disconnects.
@@ -13,11 +15,21 @@ With Auto-switch enabled, Segue checks the wireless link every three seconds and
 
 You can choose your fallback speakers, preview the routing before enabling it, and compare the current Windows defaults with the expected outputs. Segue runs in the system tray and can start automatically at Windows sign-in.
 
+| Speaker fallback | Paused switching |
+| --- | --- |
+| ![Studio shows Speakers as the Windows default after the headset disconnects](docs/screenshots/studio-speakers.jpg) | ![Studio keeps playback on speakers and offers Check outputs while the wireless link is unknown](docs/screenshots/studio-paused.jpg) |
+
 ## Install and set up
 
 1. Download `Segue.exe` from [GitHub Releases](https://github.com/sanketnaik99/razer-headset-switcher/releases) when a Windows release is available. Keep it in a folder you plan to use long term, particularly if you enable launch at sign-in. To build from source, see [Development](docs/development.md).
 2. Connect the Xbox headset’s 2.4 GHz receiver and open Segue. In **Audio outputs**, review the suggested Game and Chat outputs and choose your fallback speakers.
 3. Select **Save & enable auto-switch** to start switching, or **Save only** to keep the current Windows defaults and review the route first.
+
+| Choose fallback speakers | Compare playback defaults |
+| --- | --- |
+| ![Device picker shows available outputs and labels the devices already assigned to Game and Chat](docs/screenshots/device-picker.jpg) | ![Output details shows the current speakers and proposed Game and Chat defaults for each Windows role](docs/screenshots/output-details.jpg) |
+
+These screenshots come from Segue running on Windows in preview mode with simulated devices.
 
 ## Troubleshooting and exit
 
