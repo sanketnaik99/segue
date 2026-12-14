@@ -32,7 +32,7 @@ The probe prints `Connected`, `Disconnected`, or `Unknown`. Append `-- --interac
 
 ## Studio preview
 
-Use **Preview · Disconnect** and **Preview · Connect** to try both destinations. The Studio preview starts with simulated Auto-switch on. Turn it off to see the link change while the playback defaults stay put. Use the gear to review settings or **Output details** to compare roles. This mode skips the tray, saved settings, Windows audio and sign-in registration.
+The Studio preview starts with simulated Auto-switch on. Choose **Preview · Disconnect** to route to speakers, **Preview · Lose link** to pause switching and keep the speaker defaults, and **Preview · Connect** to route back to the headset. Turn Auto-switch off to see the link change while the playback defaults stay put. Use the gear to review settings or **Output details** to compare roles. This mode skips the tray, saved settings, Windows audio and sign-in registration.
 
 ```powershell
 cargo run --locked -- --studio-preview
@@ -45,7 +45,7 @@ The speaker illustration depicts the PreSonus Eris 3.5. The live view uses the s
 
 ## Tray preview
 
-To try the tray safely, run `cargo run --locked -- --tray-preview`. This creates a separate **Segue preview** icon with simulated devices and opens its panel. Choose **Open Segue** to simulate a disconnect or reconnect. Quit the preview from its own panel or menu. It skips saved settings, Windows audio and sign-in registration.
+To try the tray safely, run `cargo run --locked -- --tray-preview`. This creates a separate **Segue preview** icon with simulated devices and opens its panel. Choose **Open Segue**, then cycle through the simulated link states with the **Preview** button. Click the preview tray icon again to compare the panel with the main window. Quit the preview from its own panel or menu. It skips saved settings, Windows audio and sign-in registration.
 
 ## Verifying playback roles
 

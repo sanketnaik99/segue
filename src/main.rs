@@ -7,15 +7,14 @@ mod tray;
 #[cfg(not(windows))]
 use gpui::TaskExt;
 use gpui::{
-    App, Bounds, Context, QuitMode, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
-    size,
+    App, Bounds, Context, QuitMode, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 use headset_switcher::{ConnectionState, Playback, ROLES, Selection, TARGETS};
 use std::{
     fs, io,
     path::{Path, PathBuf},
 };
-use studio::*;
+use studio::{style::*, *};
 
 fn settings_path() -> io::Result<PathBuf> {
     let dir = std::env::var_os("LOCALAPPDATA")
@@ -115,7 +114,9 @@ impl Preview {
         }
         self.details = false;
         self.monitor = Some(Default::default());
-        if !self.simulated {
+        if self.simulated {
+            self.update_simulated_playback();
+        } else {
             self.refresh(cx);
         }
         cx.notify();
@@ -184,25 +185,6 @@ impl Preview {
         .detach();
     }
 }
-fn button(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .role(gpui::Role::Button)
-        .aria_label(label)
-        .tab_index(0)
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .focus_visible(|s| s.border_color(rgb(DUST)))
-        .cursor_pointer()
-        .rounded_md()
-        .px_4()
-        .py_2()
-        .bg(rgb(HUNTER))
-        .hover(|s| s.border_color(rgb(SAGE)).opacity(0.92))
-        .active(|s| s.opacity(0.76))
-        .child(label)
-}
-
 impl Render for Preview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focus = window
@@ -219,7 +201,7 @@ impl Render for Preview {
         let details = self.details || setup || data.is_none();
         let automatic = self.automatic();
         let actions = self.header_actions(window, details, !setup && data.is_some(), cx);
-        let root = div()
+        let root = surface(div(), PINE)
             .track_focus(&focus)
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 if let Some(picker) = &this.picker
@@ -240,9 +222,6 @@ impl Render for Preview {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(PINE))
-            .text_color(rgb(DUST))
-            .text_sm()
             .child(title_bar(window, actions))
             .children(
                 self.failure

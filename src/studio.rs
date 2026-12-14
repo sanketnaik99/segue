@@ -1,7 +1,8 @@
 use super::*;
 pub(crate) mod controls;
+pub(crate) mod style;
 use controls::*;
-use gpui::{ObjectFit, StyledImage, img, relative};
+use gpui::{ObjectFit, StyledImage, img, relative, rgb};
 use std::borrow::Cow;
 
 pub fn title_bar(window: &Window, actions: gpui::Div) -> gpui::Div {
@@ -141,12 +142,6 @@ impl gpui::AssetSource for Assets {
             .collect())
     }
 }
-pub const DEEP: u32 = 0x203c34;
-pub const PINE: u32 = 0x344e41;
-pub const SAGE: u32 = 0xa3b18a;
-pub const DUST: u32 = 0xdad7cd;
-pub const HUNTER: u32 = 0x3a5a40;
-pub const FERN: u32 = 0x588157;
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]
 pub(super) enum Destination {
@@ -235,27 +230,26 @@ impl Preview {
         let mut view = Self::setup_preview();
         view.selected = ["0", "1", "2"].map(|id| Some(id.into()));
         view.monitor = Some(Default::default());
-        if let Some(Ok((p, _))) = &mut view.snapshot {
-            p.defaults = ["0", "0", "1"].map(|id| Some(id.into()));
-        }
+        view.update_simulated_playback();
         view
     }
-    fn simulate_link(&mut self) {
+    fn simulate_link(&mut self, next: ConnectionState) {
         if !self.simulated {
             return;
         }
-        let automatic = self.automatic();
-        if let Some(Ok((p, link))) = &mut self.snapshot {
-            *link = if *link == ConnectionState::Connected {
-                ConnectionState::Disconnected
-            } else {
-                ConnectionState::Connected
-            };
-            if automatic && let Ok(changes) = p.preview(*link, &self.selected) {
-                for (role, next) in p.defaults.iter_mut().zip(changes) {
-                    if next.is_some() {
-                        *role = next;
-                    }
+        if let Some(Ok((_, link))) = &mut self.snapshot {
+            *link = next;
+            self.update_simulated_playback();
+        }
+    }
+
+    pub(super) fn update_simulated_playback(&mut self) {
+        if let (Some(monitor), Some(Ok((p, link)))) = (&mut self.monitor, &mut self.snapshot)
+            && let Some(changes) = monitor.observe(p, *link, &self.selected)
+        {
+            for (role, next) in p.defaults.iter_mut().zip(changes) {
+                if next.is_some() {
+                    *role = next;
                 }
             }
         }
@@ -359,6 +353,10 @@ impl Preview {
             )
             .child(
                 div()
+                    .id("playback-destination")
+                    .role(gpui::Role::Heading)
+                    .aria_level(1)
+                    .aria_label(format!("Windows default: {title}. {subtitle}"))
                     .mt_3()
                     .text_size(px(unit * 8.75))
                     .line_height(px(unit * 10.))
@@ -376,16 +374,14 @@ impl Preview {
                     .child(subtitle.to_owned()),
             )
             .child(
-                div()
+                action_row()
+                    .id("wireless-status")
+                    .role(gpui::Role::Status)
+                    .aria_label(wireless)
                     .mt_5()
-                    .flex()
-                    .items_center()
-                    .gap_2()
                     .text_size(px(unit * 2.))
                     .child(
-                        gpui::svg()
-                            .data(wireless_icon(link))
-                            .size(px((unit * 3.4).clamp(22., 40.)))
+                        icon(wireless_icon(link), (unit * 3.4).clamp(22., 40.))
                             .text_color(rgb(SAGE)),
                     )
                     .child(wireless),
@@ -403,14 +399,11 @@ impl Preview {
             }
             "Unavailable".into()
         };
-        let summary = |icon: &'static [u8], name: &'static str, value: String| {
-            div()
-                .flex()
-                .items_center()
+        let summary = |symbol: &'static [u8], name: &'static str, value: String| {
+            action_row()
                 .flex_1()
                 .min_w_0()
-                .gap_2()
-                .child(gpui::svg().data(icon).size(px(24.)).flex_none())
+                .child(icon(symbol, 24.))
                 .child(
                     div()
                         .flex()
@@ -452,9 +445,9 @@ impl Preview {
             .child(summary(MIC, "Voice calls", label(2)))
             .child(divider())
             .child(
-                control(window, cx, "details", "Output details")
+                control(window, cx, "details", "Output details", None)
                     .child("Output details")
-                    .child(gpui::svg().data(NEXT).size_4())
+                    .child(icon(NEXT, 16.))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open_panel(settings::Panel::Roles);
                         cx.notify()
@@ -488,18 +481,54 @@ mod tests {
 
     #[test]
     fn studio_preview_keeps_wireless_and_defaults_independent() {
+        use ConnectionState::*;
         let mut view = Preview::studio_preview();
         assert!(view.simulated && view.automatic());
-        view.simulate_link();
+        view.simulate_link(Disconnected);
         let (p, link) = view.snapshot.as_ref().unwrap().as_ref().unwrap();
-        assert_eq!(*link, ConnectionState::Disconnected);
+        assert_eq!(*link, Disconnected);
         assert_eq!(destination(p, &view.selected), Destination::Speakers);
-        view.simulate_link();
-        view.monitor = None;
-        view.simulate_link();
+        view.simulate_link(Unknown);
         let (p, link) = view.snapshot.as_ref().unwrap().as_ref().unwrap();
-        assert_eq!(*link, ConnectionState::Disconnected);
+        assert_eq!(*link, Unknown);
+        assert_eq!(destination(p, &view.selected), Destination::Speakers);
+        assert!(matches!(
+            status_notice(p, *link, &view.selected, true),
+            Some(Notice::Paused(_))
+        ));
+        view.simulate_link(Connected);
+        let (p, link) = view.snapshot.as_ref().unwrap().as_ref().unwrap();
         assert_eq!(destination(p, &view.selected), Destination::Headset);
+        assert_eq!(status_notice(p, *link, &view.selected, true), None);
+
+        view.monitor = None;
+        view.simulate_link(Disconnected);
+        let (p, link) = view.snapshot.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!(*link, Disconnected);
+        assert_eq!(destination(p, &view.selected), Destination::Headset);
+    }
+
+    #[test]
+    fn studio_preview_preserves_manual_defaults_until_the_route_changes() {
+        use ConnectionState::*;
+        let mut view = Preview::studio_preview();
+        let (p, _) = view.snapshot.as_mut().unwrap().as_mut().unwrap();
+        p.defaults[2] = view.selected[2].clone();
+        view.simulate_link(Connected);
+        view.simulate_link(Unknown);
+        view.simulate_link(Connected);
+        let (p, link) = view.snapshot.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!(p.defaults[2], view.selected[2]);
+        assert_eq!(
+            status_notice(p, *link, &view.selected, true),
+            Some(Notice::Different)
+        );
+
+        view.simulate_link(Disconnected);
+        view.simulate_link(Connected);
+        let (p, link) = view.snapshot.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!(p.defaults[2], view.selected[1]);
+        assert_eq!(status_notice(p, *link, &view.selected, true), None);
     }
 
     #[test]
@@ -657,7 +686,13 @@ mod notice_tests {
                 })
                 .sum()
         }
-        for (light, dark) in [(SAGE, DEEP), (DUST, PINE), (DUST, HUNTER), (DUST, DEEP)] {
+        for (light, dark) in [
+            (SAGE, DEEP),
+            (DUST, PINE),
+            (DUST, HUNTER),
+            (DUST, DEEP),
+            (DUST, style::HUNTER_HOVER),
+        ] {
             assert!((luminance(light) + 0.05) / (luminance(dark) + 0.05) >= 4.5);
         }
     }

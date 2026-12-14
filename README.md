@@ -13,6 +13,18 @@ With Auto-switch enabled, Segue checks the wireless link every three seconds and
 
 You can choose your fallback speakers, preview the routing before enabling it, and compare the current Windows defaults with the expected outputs. Segue runs in the system tray and can start automatically at Windows sign-in.
 
+## Install and set up
+
+1. Download `Segue.exe` from [GitHub Releases](https://github.com/sanketnaik99/razer-headset-switcher/releases) when a Windows release is available. Keep it in a folder you plan to use long term, particularly if you enable launch at sign-in. To build from source, see [Development](docs/development.md).
+2. Connect the Xbox headset’s 2.4 GHz receiver and open Segue. In **Audio outputs**, review the suggested Game and Chat outputs and choose your fallback speakers.
+3. Select **Save & enable auto-switch** to start switching, or **Save only** to keep the current Windows defaults and review the route first.
+
+## Troubleshooting and exit
+
+- If switching pauses, choose **Check outputs**. Reconnect the receiver or the missing playback device, then refresh or reselect an unavailable output.
+- If an app plays through a different device, check its audio settings for an explicit output and use **Output details** in Segue to compare the Windows defaults.
+- To exit, right-click the tray icon and choose **Quit Segue**. To prevent future launches at sign-in, use **Settings → Preferences → Disable at sign-in**.
+
 ## Current limitations
 
 - Automatic detection supports only the Xbox model with its **2.4 GHz USB receiver** and separate Game and Chat outputs. Bluetooth, wired USB, and other headsets are unsupported. Speakers can be any brand.

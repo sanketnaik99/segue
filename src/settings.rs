@@ -1,13 +1,22 @@
 use super::*;
-use gpui::{Animation, AnimationExt, Div, img};
+use gpui::{Animation, AnimationExt, Div, img, rgb};
 use std::time::Duration;
 
-fn reveal(body: Div, key: (&'static str, usize), milliseconds: u64) -> impl IntoElement {
+fn reveal(
+    body: Div,
+    key: (&'static str, usize),
+    milliseconds: u64,
+    reduced_motion: bool,
+) -> gpui::AnyElement {
+    if reduced_motion {
+        return body.into_any_element();
+    }
     body.with_animation(
         key,
         Animation::new(Duration::from_millis(milliseconds)).with_easing(gpui::ease_out_quint()),
         |view, t| view.relative().left(px(8. * (1. - t))).opacity(t),
     )
+    .into_any_element()
 }
 use headset_switcher::Device;
 mod picker;
@@ -73,7 +82,15 @@ fn label(p: &Playback, id: &Option<String>) -> String {
 fn heading(title: &'static str, description: impl Into<String>) -> Div {
     div()
         .mb_4()
-        .child(div().text_3xl().child(title))
+        .child(
+            div()
+                .id("settings-heading")
+                .role(gpui::Role::Heading)
+                .aria_level(1)
+                .aria_label(title)
+                .text_3xl()
+                .child(title),
+        )
         .child(div().mt_1().child(description.into()))
 }
 
@@ -83,8 +100,8 @@ impl Preview {
             "Speakers (BlackShark V3 Pro XBOX - Game)",
             "Speakers (BlackShark V3 Pro XBOX - Chat)",
             "PreSonus Eris 3.5",
-            "Display audio",
-            "Display audio",
+            "Display audio (High Definition Audio Device connected through the USB-C docking station)",
+            "Display audio (High Definition Audio Device connected through the USB-C docking station)",
         ]
         .into_iter()
         .enumerate()
@@ -131,7 +148,7 @@ impl Preview {
         if self.busy || self.automatic() {
             return;
         }
-        let Some(Ok((p, link))) = &mut self.snapshot else {
+        let Some(Ok((p, _))) = &self.snapshot else {
             return;
         };
         let choices = self
@@ -147,16 +164,6 @@ impl Preview {
             self.warning = Some(format!("Could not save outputs. {e}"));
             cx.notify();
             return;
-        }
-        if self.simulated
-            && enable
-            && let Ok(changes) = p.preview(*link, &choices)
-        {
-            for (current, new) in p.defaults.iter_mut().zip(changes) {
-                if new.is_some() {
-                    *current = new
-                }
-            }
         }
         self.warning = None;
         self.failure = None;
@@ -180,10 +187,9 @@ impl Preview {
             .gap_2()
             .bg(rgb(DEEP))
             .child(
-                div()
+                caption()
                     .mt_2()
                     .mb_2()
-                    .text_xs()
                     .text_color(rgb(SAGE))
                     .child("S E T T I N G S"),
             );
@@ -193,15 +199,19 @@ impl Preview {
             ("prefs", "Preferences", Panel::Preferences),
         ] {
             rail = rail.child(
-                button(id, title)
-                    .bg(gpui::transparent_black())
-                    .when(self.panel == panel, |s| {
-                        s.bg(rgb(SAGE)).text_color(rgb(DEEP))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_panel(panel);
-                        cx.notify()
-                    })),
+                styled_button(
+                    id,
+                    title,
+                    if self.panel == panel {
+                        ButtonStyle::Selected
+                    } else {
+                        ButtonStyle::Quiet
+                    },
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_panel(panel);
+                    cx.notify()
+                })),
             );
         }
         let data = self.snapshot.as_ref().and_then(|r| r.as_ref().ok());
@@ -248,7 +258,12 @@ impl Preview {
             .min_h_0()
             .child(rail)
             .relative()
-            .child(page.child(reveal(body, ("panel", self.panel as usize), 180)))
+            .child(page.child(reveal(
+                body,
+                ("panel", self.panel as usize),
+                180,
+                cx.reduce_motion(),
+            )))
             .children(self.picker.as_ref().map(|picker| picker.render(window, cx)))
     }
 
@@ -291,7 +306,7 @@ impl Preview {
                         .w(px(116.))
                         .flex_none()
                         .child(div().text_lg().child(TARGETS[i]))
-                        .child(div().text_xs().child(*description)),
+                        .child(caption().child(*description)),
                 );
             let suggestion =
                 self.draft.is_none() && self.selected[i].is_none() && choices[i].is_some();
@@ -299,31 +314,17 @@ impl Preview {
                 .flex_1()
                 .min_w_0()
                 .child(label(p, &choices[i]))
-                .when(suggestion, |s| s.child(div().text_xs().child("Suggested")));
+                .when(suggestion, |s| s.child(caption().child("Suggested")));
             if automatic {
                 row = row.child(value)
             } else {
                 row = row.child(
-                    div()
-                        .id(("choose", i))
-                        .role(gpui::Role::Button)
+                    device_field(("choose", i), expanded)
                         .aria_expanded(expanded)
                         .aria_label(format!("{} · {}", TARGETS[i], label(p, &choices[i])))
                         .track_focus(&self.picker_focus.as_ref().unwrap()[i])
-                        .cursor_pointer()
-                        .flex()
-                        .items_center()
                         .flex_1()
                         .min_w_0()
-                        .gap_2()
-                        .p_3()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(if expanded { DUST } else { FERN }))
-                        .bg(rgb(HUNTER))
-                        .hover(|s| s.border_color(rgb(SAGE)).bg(rgb(0x406449)))
-                        .active(|s| s.opacity(0.84))
-                        .focus_visible(|s| s.border_color(rgb(DUST)))
                         .child(value)
                         .child(div().text_lg().child("›"))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -364,7 +365,7 @@ impl Preview {
                 .border_color(rgb(FERN))
                 .child(message),
         );
-        let mut actions = div().flex().flex_wrap().gap_2().mt_2();
+        let mut actions = action_row().flex_wrap().mt_2();
         if automatic {
             actions = actions.child(
                 button("stop", "Stop auto-switch")
@@ -373,9 +374,7 @@ impl Preview {
         } else if valid {
             actions = actions
                 .child(
-                    button("enable", "Save & enable auto-switch")
-                        .bg(rgb(DUST))
-                        .text_color(rgb(PINE))
+                    styled_button("enable", "Save & enable auto-switch", ButtonStyle::Primary)
                         .on_click(cx.listener(|this, _, _, cx| this.confirm(true, cx))),
                 )
                 .child(

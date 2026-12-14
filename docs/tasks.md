@@ -2,7 +2,7 @@
 
 This checklist covers the **Razer BlackShark V3 Pro for Xbox** with its [2.4 GHz USB receiver](hardware.md#receiver-compatibility) on Windows.
 
-**Next, verify [motion and accessibility](#54-motion-and-verification).** Also check sustained 3-second polling with Synapse running, resume, and manual overrides. See the [initial switching results](hardware.md#automatic-switching-observations).
+**Next, run the [first-release checks](#6-verify-the-first-release) and the remaining [motion and accessibility checks](#55-motion-and-verification).**
 
 Work through the sections in order. The routing tests and GPUI preview can use simulated connection states while hardware investigation continues. Enable automatic switching only after reliable detection and role-specific changes have both been verified.
 
@@ -24,7 +24,6 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 ## 3. Switch playback defaults
 
 - [x] Verify the Game/Chat split and speaker fallback and restore the originals. [Windows moved Console and Multimedia together](hardware.md#playback-switching-test). Communications changed independently.
-- [ ] Add a background worker for device and link changes. Refresh on launch, resume, and settings changes. Combine bursts of notifications and keep GPUI responsive.
 - [x] Apply only the changes in the preview and read back all three roles. Report partial failures without retrying in a loop.
 - [x] Test that duplicate events cause no extra writes and that a manual default change alone updates the display without being immediately reversed.
 
@@ -46,18 +45,18 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 ### 5.1 Brand and artwork
 
 - [x] Draw the [two-tone S](../assets/segue.svg) and export a [1024 px PNG](../assets/segue.png) and [multi-size Windows icon](../assets/segue.ico).
-- [ ] Check the tray silhouette at 16 and 20 px on actual light and dark Windows taskbars after integration.
+- [ ] Check that the tray icon is easy to recognize on light and dark Windows taskbars.
 - [x] Mock up the [speakers view](segue-speakers.png) with matching perspective and lighting.
 - [x] Prepare transparent [BlackShark](../assets/blackshark-v3-pro.png) and [Eris 3.5](../assets/eris-3-5.png) renders without glow or floor shadows. The speaker pair shares one image with a transparent gap at the midpoint.
 - [x] Create separate [Studio lighting layers](design.md#studio-lighting) and preview both products with their shadows.
 - [ ] Verify redistribution rights for both generated product images and their visible logos before release.
+  - The repository has no recorded license for the renders or their logos. The [Razer guidelines](https://www.razer.com/legal/trademark-use-guidelines) restrict logo use, and the [PreSonus trademark page](https://www.presonus.com/pages/trademarks) did not establish permission for the speaker render.
 - [x] Apply Segue to the window, executable icon and tray. Preserve existing assignments, single-instance detection and sign-in identifiers.
-- [ ] Verify upgrade behavior and check for duplicate startup entries.
 
 ### 5.2 Main window
 
 - [x] Add an animated Auto-switch control, vector status and playback icons, and a compact footer for narrow windows. Share the main controls with the Studio preview.
-- [ ] Define shared GPUI styles for the [palette](design.md#step-5-color-palette), typography, spacing, icons, hover, focus and disabled states.
+- [x] Define shared GPUI styles for the [palette](design.md#step-5-color-palette), typography, spacing, icons, hover, focus and disabled states.
 - [x] Build the header, product view and footer against simulated headset and speaker states. Compare both with the approved composition before wiring in live data.
 - [x] Show actual defaults separately from wireless status and proposed changes. Cover manual overrides, mixed roles, unavailable readings and partial writes in plain Rust tests.
 - [x] Connect the view to worker results. Expand Output details to show current and proposed values for Console, Multimedia and Communications.
@@ -74,17 +73,35 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 - [x] Add a single-click Studio panel, a playback and wireless tooltip, and a native menu with Settings, Stop or Review, Open and Quit.
 - [x] Add a simulated tray preview and test independent wireless and playback status, paused monitoring and the review action.
 - [x] Polish the compact panel with Studio lighting, product shadows, shared hover controls and placement relative to the tray click. Check simulated headset and speaker renders.
-- [ ] Check tray clicks, focus dismissal, hidden icons, double-click, taskbar placement and scaling on Windows. Verify stopping during an active hardware check.
+- [x] Confirm basic tray behavior on Windows.
+- [ ] Open the tray panel from the hidden-icons menu.
 
 ### 5.5 Motion and verification
 
 - [x] Animate the product, lighting and shadow together after confirmed switches. Handle rapid reversals from the current frame and avoid replay on polling or window reopen.
 - [x] Read Windows animation preferences on open and activation, label picker controls for accessibility and test small-text contrast on solid surfaces.
 - [x] Show a recovery action when switching pauses and a comparison link when current defaults differ from the expected route.
-- [ ] Verify reduced motion, keyboard navigation, screen-reader announcements, visible focus, contrast over artwork, long device names and layout at 100%, 125%, 150% and 200% Windows scaling.
-- [ ] Exercise setup, switching, pause, recovery and override scenarios with simulated data. Verify real hardware separately using the [acceptance checklist](hardware.md#acceptance-checks-for-the-eventual-app).
+- [x] Confirm that turning off Windows animation effects skips the Studio and settings transitions in the Windows preview.
+- [ ] Check Narrator announcements.
+- [x] Check keyboard navigation, visible focus, text readability over artwork, and long device names in the setup and Studio previews at 100% and 200% Windows scaling.
+- [x] Exercise setup, switching, pause, recovery and override scenarios with simulated data.
 
 ## 6. Verify the first release
 
-- [ ] Run the [Rust checks](../AGENTS.md#verification) and the [hardware acceptance checks](hardware.md#acceptance-checks-for-the-eventual-app). Record results and unresolved issues.
-- [ ] Update the [README](../README.md) with installation, first-run setup, troubleshooting, and instructions for disabling startup and quitting the app.
+- [x] Run the [Rust checks](../AGENTS.md#verification).
+- [x] Confirm basic switching with the real headset.
+- [ ] Finish the [hardware acceptance checks](hardware.md#hardware-acceptance-checks), including Stop during an active device check. Verify sustained three-second polling with Synapse running and record any unresolved issues.
+- [ ] If moving from a development build to `Segue.exe` with launch at sign-in enabled, confirm Windows launches only the intended copy.
+  - A read-only check found one per-user Segue startup entry for the development build. The move to the portable executable has yet to be tested.
+- [x] Update the [README](../README.md) with installation, first-run setup, troubleshooting, and instructions for disabling startup and quitting the app.
+
+## Deferred
+
+- [ ] Add Windows device notifications and refresh handling for launch, resume, and settings changes. Keep polling the receiver for wireless link changes. Ship the existing three-second polling for the first release if it passes the hardware checks.
+- [ ] Test upgrades across releases once there are published versions to upgrade from.
+
+## Future scope
+
+- [ ] Verify that Segue can read the BlackShark V3 Pro for Xbox headset's physical Game/Chat balance and microphone mute state over the 2.4 GHz connection. Check both controls across reconnects and distinguish headset mute from Windows or app mute. Use read-only observations.
+- [ ] Show an on-screen Game/Chat balance indicator when the physical control moves. Make the shift toward **Game** or **Chat** clear and show the center position if the headset reports it. Let the indicator fade after the adjustment.
+- [ ] Show a persistent **Mic muted** indicator while the headset reports that its microphone is muted, including when Segue's main window is closed to the tray. Clear it when the headset confirms unmute. If the headset disconnects or stops reporting its state, treat mute as unknown.

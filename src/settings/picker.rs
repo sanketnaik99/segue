@@ -139,36 +139,27 @@ impl Picker {
         let mut handles = self.focus.iter();
         for (index, row) in self.rows.iter().enumerate() {
             let selected = self.choices[i].as_ref() == Some(&row.id);
-            let mut item = div()
-                .id(("device", index))
-                .role(gpui::Role::ListBoxOption)
-                .aria_selected(selected)
-                .aria_label(format!("{} {}", row.name, row.hint))
-                .flex()
-                .items_center()
-                .gap_3()
-                .rounded_md()
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .px_3()
-                .py_3()
-                .when(selected, |s| s.bg(rgb(HUNTER)))
+            let label = if !row.enabled {
+                format!("{}, unavailable. {}", row.name, row.hint)
+            } else if row.hint.is_empty() {
+                row.name.clone()
+            } else {
+                format!("{}, {}", row.name, row.hint)
+            };
+            let mut item = device_option(("device", index), selected, row.enabled)
                 .child(div().w(px(16.)).text_color(rgb(DUST)).child(if selected {
                     "✓"
                 } else {
                     ""
                 }))
                 .child(div().flex_1().min_w_0().child(row.name.clone()))
-                .child(div().text_xs().child(row.hint.clone()));
+                .child(caption().child(row.hint.clone()));
             if row.enabled {
                 let mut next = self.choices.clone();
                 next[i] = Some(row.id.clone());
                 item = item
+                    .aria_label(label)
                     .track_focus(handles.next().unwrap())
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(PINE)))
-                    .focus_visible(|s| s.border_color(rgb(DUST)))
-                    .active(|s| s.opacity(0.8))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if !selected {
                             this.edit_choices(next.clone());
@@ -176,7 +167,8 @@ impl Picker {
                         this.close_picker(window, cx);
                     }));
             } else {
-                item = item.text_color(rgb(SAGE));
+                // AccessKit uses a static label's value as its Windows UI Automation name.
+                item = item.aria_value(label);
             }
             list = list.child(item);
         }
@@ -196,9 +188,8 @@ impl Picker {
             let mut cleared = self.choices.clone();
             cleared[i] = None;
             footer = footer.child(
-                button("clear", "Clear selection")
+                styled_button("clear", "Clear selection", ButtonStyle::Quiet)
                     .track_focus(handles.next().unwrap())
-                    .bg(gpui::transparent_black())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.edit_choices(cleared.clone());
                         this.close_picker(window, cx);
@@ -246,7 +237,12 @@ impl Picker {
                     .bg(rgba(0x07171199))
                     .on_click(cx.listener(|this, _, window, cx| this.close_picker(window, cx))),
             )
-            .child(reveal(div().child(card), ("picker", i), 145))
+            .child(reveal(
+                div().child(card),
+                ("picker", i),
+                145,
+                cx.reduce_motion(),
+            ))
     }
 }
 

@@ -97,11 +97,24 @@ Powering on the headset after sign-in switched playback to Game/Game/Chat in the
 
 With startup re-enabled and the headset already on at sign-in, the user saw the tray icon and Windows switched to Game. One process was running. The inspector confirmed Game for Console and Multimedia and Chat for Communications.
 
-## Acceptance checks for the eventual app
+## Hardware acceptance checks
 
-- Sign in with the headset on, then repeat with it off. Confirm the [expected defaults](../README.md#planned-behavior) without opening the window.
-- Power-cycle the headset with the receiver plugged in. Test ordinary playback and a call that uses the default communications device.
-- Unplug the receiver while connected. Confirm that all three roles move to the selected speakers.
-- Repeat after sleep and resume. Check for duplicate processes, repeated switching, and unexpected windows.
-- Make the speakers unavailable. Confirm the app leaves other outputs alone and explains the missing selection.
-- Confirm microphone defaults, volume, and explicit per-app routes are unchanged.
+The release preflight reported `Connected` from the receiver and validated the saved assignments for both routes. The preflight used read-only diagnostics.
+
+In a follow-up with the headset left connected, the read-only receiver probe returned `Connected` for all 13 samples spaced three seconds apart. Razer App Engine processes were present.
+
+The user confirmed that live headset switching works. The report covers basic switching. Individual acceptance cases and sustained use with Synapse still need recorded results.
+
+Use the Xbox headset with its 2.4 GHz receiver and a separate fallback speaker device. In Segue, confirm the three assignments and enable Auto-switch. Use **Output details** to observe Console, Multimedia, and Communications. Note your microphone default, volumes, and any app-specific audio routes before testing.
+
+| Check | Expected result |
+| --- | --- |
+| Power the headset on and off with the receiver plugged in. Play media and use a voice app set to the default communications device. | Headset on routes Console and Multimedia to Game and Communications to Chat. Headset off routes all three roles to speakers. Try both directions. |
+| While connected, unplug the receiver, then reconnect it and let the headset link again. | All three roles fall back to speakers. Game/Game/Chat returns once the link and both headset outputs are available. |
+| With playback on the headset, disconnect or disable the selected fallback speakers, then power off the headset with the receiver still plugged in. Reconnect or re-enable the speakers. | Segue reports that speakers are missing and preserves the current defaults while the speakers are unavailable. It recovers to speakers once they return. |
+| With the headset connected and Auto-switch on, change a Windows playback default manually. Then power-cycle the headset. | Segue keeps the override until the route changes. The power cycle reapplies the configured route. |
+| Sleep and resume with Auto-switch on. Repeat with the headset in the other power state. | Segue follows the observed link and available outputs. Watch for duplicate processes, unexpected windows, or repeated switching. |
+| Choose **Stop** from the tray around the time of a device check, then power-cycle the headset. | A check already in progress may finish. Subsequent power changes leave defaults alone until Auto-switch is enabled again. Only count the in-flight case if you can tell that a check was active. |
+| Enable launch at sign-in and sign in once with the headset on and once with it off. Then disable launch at sign-in and sign in again. | Both enabled sign-ins start quietly and select the expected route. After disabling it, Segue stays closed. |
+
+Compare the microphone default, volumes, and app-specific routes with your baseline when finished. Record the first step that differs from the expected result, the link status Segue showed, and the three playback destinations. Keep endpoint IDs and raw device dumps local.

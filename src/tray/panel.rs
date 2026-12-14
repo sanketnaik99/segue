@@ -1,5 +1,6 @@
 use crate::studio::controls::{GEAR, NEXT, control, wireless_icon};
-use gpui::{FontWeight, Pixels, Point, Size, svg};
+use crate::studio::style::*;
+use gpui::{FontWeight, Pixels, Point, Size};
 
 use super::*;
 use gpui::{
@@ -64,6 +65,12 @@ pub(super) fn show(
             ..Default::default()
         },
         move |window, cx| {
+            let title = if view.read(cx).simulated {
+                "Segue preview tray panel"
+            } else {
+                "Segue tray panel"
+            };
+            window.set_window_title(title);
             cx.new(|cx| {
                 cx.observe(&view, |_, _, cx| cx.notify()).detach();
                 cx.observe_window_activation(window, |_, window, _| {
@@ -93,17 +100,25 @@ fn placement(
     let right = area.right() - dimensions.width - gap;
     let bottom = area.bottom() - dimensions.height - gap;
     let p = anchor.unwrap_or(point(area.right(), area.bottom()));
-    let x = if p.x <= area.left() {
-        p.x + gap
+    let (x, y) = if p.y <= area.top() {
+        (p.x - dimensions.width / 2., area.top() + gap)
+    } else if p.y >= area.bottom() {
+        (p.x - dimensions.width / 2., bottom)
+    } else if p.x <= area.left() {
+        (area.left() + gap, p.y - dimensions.height / 2.)
     } else if p.x >= area.right() {
-        right
+        (right, p.y - dimensions.height / 2.)
     } else {
-        p.x - dimensions.width / 2.
-    };
-    let y = if p.y - area.top() < dimensions.height + gap {
-        p.y + gap
-    } else {
-        p.y - dimensions.height - gap
+        // The overflow flyout sits inside the work area. Open on the side of
+        // the click with room for the panel, preferring above.
+        let y = if p.y - area.top() >= dimensions.height + 2. * gap
+            || p.y - area.top() >= area.bottom() - p.y
+        {
+            p.y - dimensions.height - gap
+        } else {
+            p.y + gap
+        };
+        (p.x - dimensions.width / 2., y)
     };
     Bounds::new(
         point(
@@ -123,28 +138,26 @@ impl Render for Panel {
         } else {
             "Segue"
         };
-        let mut item = |label, action| {
+        let mut item = |label, action, background| {
             let pending = self.pending.clone();
-            control(window, cx, label, label).on_click(move |_, window, _| {
+            control(window, cx, label, label, background).on_click(move |_, window, _| {
                 pending.set(Some(action));
                 window.remove_window();
             })
         };
-        let settings = item("Settings", Action::Settings)
-            .child(svg().text_color(rgb(DUST)).data(GEAR).size(px(20.)));
-        let switch = item(status.control(), status.action())
-            .bg(rgb(HUNTER))
+        let settings = item("Settings", Action::Settings, None).child(icon(GEAR, 20.));
+        let switch = item(status.control(), status.action(), Some(HUNTER))
             .px_4()
             .child(if status.automatic {
                 "Stop"
             } else {
                 "Review…"
             });
-        let open = item("Open Segue", Action::Open)
+        let open = item("Open Segue", Action::Open, None)
             .child("Open Segue")
-            .child(svg().text_color(rgb(DUST)).data(NEXT).size(px(15.)));
-        let quit = item("Quit Segue", Action::Quit).child("Quit");
-        div()
+            .child(icon(NEXT, 15.));
+        let quit = item("Quit Segue", Action::Quit, None).child("Quit");
+        surface(div(), DEEP)
             .track_focus(&self.focus)
             .on_key_down(|event, window, cx| match event.keystroke.key.as_str() {
                 "escape" => window.remove_window(),
@@ -153,9 +166,6 @@ impl Render for Panel {
                 _ => {}
             })
             .size_full()
-            .bg(rgb(DEEP))
-            .text_color(rgb(DUST))
-            .text_sm()
             .border_1()
             .border_color(rgb(PINE))
             .flex()
@@ -212,7 +222,7 @@ impl Render for Panel {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(div().text_xs().child(if status.automatic {
+                            .child(caption().child(if status.automatic {
                                 "PLAYBACK"
                             } else {
                                 "LAST CHECK"
@@ -224,16 +234,8 @@ impl Render for Panel {
                                     .child(status.output),
                             )
                             .child(
-                                div()
-                                    .flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .child(
-                                        svg()
-                                            .text_color(rgb(DUST))
-                                            .data(wireless_icon(status.wireless))
-                                            .size(px(16.)),
-                                    )
+                                action_row()
+                                    .child(icon(wireless_icon(status.wireless), 16.))
                                     .child(status.link),
                             ),
                     ),
@@ -246,9 +248,9 @@ impl Render for Panel {
                     .items_center()
                     .gap_3()
                     .child(div().size(px(8.)).rounded_full().bg(rgb(match status.mode {
-                        "Auto-switch on" => 0xb5d69b,
-                        "Auto-switch off" => 0x91a39a,
-                        _ => 0xe9c38b,
+                        "Auto-switch on" => MODE_ON,
+                        "Auto-switch off" => MODE_OFF,
+                        _ => MODE_PAUSED,
                     })))
                     .child(div().flex_1().child(status.mode))
                     .child(switch),
@@ -275,7 +277,9 @@ fn tray_placement_tracks_the_clicked_monitor_and_taskbar_edge() {
     for (x, y, expected_x, expected_y) in [
         (-20., 850., -376., 544.),
         (-1000., -220., -1182., -188.),
-        (-1940., 500., -1908., 204.),
+        (-1940., 500., -1908., 358.),
+        (20., 500., -376., 358.),
+        (-1000., -140., -1182., -128.),
         (-1000., 710., -1182., 414.),
     ] {
         let bounds = placement(area, panel, Some(point(px(x), px(y))));

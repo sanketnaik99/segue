@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{Role, Toggled, svg};
+use gpui::{Role, Toggled};
 
 macro_rules! line_icon {
     ($shapes:literal) => {
@@ -41,10 +41,7 @@ pub(super) fn divider() -> gpui::Div {
 pub(super) struct Hint(pub(super) String);
 impl Render for Hint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .bg(rgb(DEEP))
-            .text_color(rgb(DUST))
-            .text_sm()
+        surface(div(), DEEP)
             .rounded_md()
             .px_3()
             .py_2()
@@ -65,6 +62,7 @@ pub(crate) fn control<T: 'static>(
     cx: &mut Context<T>,
     id: &'static str,
     label: &'static str,
+    background: Option<u32>,
 ) -> gpui::Stateful<gpui::Div> {
     let hover = window.use_keyed_state(
         gpui::SharedString::from(format!("hover-{id}")),
@@ -83,29 +81,23 @@ pub(crate) fn control<T: 'static>(
     if moving {
         window.request_animation_frame();
     }
-    div()
-        .id(id)
+    let tint = rgb(SAGE).alpha(amount * 0.14);
+    interactive(control_frame(id), DUST)
         .tab_index(0)
         .role(Role::Button)
         .aria_label(label)
         .tooltip(move |_, cx| cx.new(|_| Hint(label.into())).into())
-        .cursor_pointer()
         .flex()
         .items_center()
         .justify_center()
         .gap_2()
         .h(px(38.))
         .px_2()
-        .rounded_md()
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .focus_visible(|s| s.border_color(rgb(DUST)))
-        .bg(gpui::rgba(0xA3B18A00 | (amount * 36.) as u32))
+        .bg(background.map_or(tint, |color| rgb(color).blend(tint)))
         .on_hover(move |inside, window, cx| {
             hover.update(cx, |state, _| state.inside = *inside);
             window.refresh();
         })
-        .active(|s| s.opacity(0.75))
 }
 
 impl Preview {
@@ -128,31 +120,28 @@ impl Preview {
         if t != target {
             window.request_animation_frame();
         }
-        let mut actions = div().flex().items_center().gap_2();
+        let mut actions = action_row();
         if self.simulated {
             if details {
                 actions = actions.child("Preview");
             } else {
-                let connected = matches!(self.snapshot, Some(Ok((_, ConnectionState::Connected))));
-                actions = actions.child(
-                    button(
-                        "simulate",
-                        if connected {
-                            "Preview · Disconnect"
-                        } else {
-                            "Preview · Connect"
-                        },
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.simulate_link();
+                use ConnectionState::*;
+                let (label, next) = match self.snapshot {
+                    Some(Ok((_, Connected))) => ("Preview · Disconnect", Disconnected),
+                    Some(Ok((_, Disconnected))) => ("Preview · Lose link", Unknown),
+                    _ => ("Preview · Connect", Connected),
+                };
+                actions = actions.child(button("simulate", label).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.simulate_link(next);
                         cx.notify();
-                    })),
-                );
+                    },
+                )));
             }
         } else if !automatic && !self.busy {
             actions = actions.child(
-                control(window, cx, "refresh", "Refresh devices")
-                    .child(svg().text_color(rgb(DUST)).data(REFRESH).size_5())
+                control(window, cx, "refresh", "Refresh devices", None)
+                    .child(icon(REFRESH, 20.))
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             );
         }
@@ -192,6 +181,7 @@ impl Preview {
                         } else {
                             "Review outputs before enabling"
                         },
+                        None,
                     )
                     .role(Role::Switch)
                     .aria_label("Auto-switch")
@@ -213,8 +203,8 @@ impl Preview {
                 )
                 .child(divider())
                 .child(
-                    control(window, cx, "settings", "Settings")
-                        .child(svg().text_color(rgb(DUST)).data(GEAR).size(px(22.)))
+                    control(window, cx, "settings", "Settings", None)
+                        .child(icon(GEAR, 22.))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_panel(settings::Panel::Outputs);
                             cx.notify()
