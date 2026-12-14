@@ -1,0 +1,29 @@
+# Using Segue
+
+## Choosing outputs
+
+In **Audio outputs**, review the Game and Chat suggestions and choose your fallback speakers. Segue suggests only unique active matches for the Xbox headset. Choose **Save only** to keep Windows defaults unchanged or **Save & enable auto-switch** to start monitoring. Edits stay in place while you review **Output details** or **Preferences**. Choose **Undo edits** to restore saved choices or **Discard changes** to leave without saving. The app saves endpoint IDs in `%LOCALAPPDATA%\Headset Switcher\outputs.json`. If an output disappears, reselect it or reconnect it and refresh. The preview pauses when the wireless state is unknown or a required target is missing or ambiguous.
+
+Use Tab and Shift+Tab to move between controls. Enter or Space opens a device picker. The chooser shows the current selection first and marks devices assigned to other roles. Use Up and Down to move through available devices, Home or End to jump to either end, and Enter to choose. Escape, Cancel or clicking the dimmed background dismisses the chooser without changing your draft.
+
+## Automatic switching
+
+Starting the app manually opens a preview. With assignments saved, the Studio overview shows the last observed Windows defaults separately from the wireless link. Use **Refresh** for a new reading in preview mode. **Auto-switch** opens the review screen. **Save & enable auto-switch** applies the current route immediately and checks again every 3 seconds, including while the settings window is closed. This interval is experimental. Stop switching if the headset drops its link. A manual Windows default change alone does not trigger a rewrite.
+
+Open **Settings** or **Output details** to review all three roles. Stop switching to edit assignments. Stopping or quitting leaves the last Windows defaults in place.
+
+In the hardware comparison, Windows kept both Game and Chat active under the same endpoint IDs when the headset was on and when it was off. Both endpoints became unavailable when the receiver was unplugged. See the [hardware notes](hardware.md#power-and-receiver-comparison) for the observed states.
+
+If switching pauses, choose **Check outputs** to review the assignments. **Compare** shows how the current Windows defaults differ from the expected route without changing them. Hover over a shortened device name in the overview to see its full name.
+
+Segue checks the Windows animation preference when the window opens or regains focus. Turning off Windows animation effects skips the product transition and control animations.
+
+## System tray and Windows sign-in
+
+Closing settings leaves Segue in the notification area. Look for a two-tone S on a dark green tile, including under hidden icons. Single-click the icon for a compact Studio panel near the clicked icon on its display. Escape or clicking away dismisses it. Double-click to open Segue, or right-click for the Windows menu. Launching the app again also opens the existing window.
+
+The tooltip and panel show Windows playback separately from the wireless link. With Auto-switch off, **Last check** shows the last reading. **Stop** lets an in-flight check finish and stops future checks. **Review** opens the assignments for confirmation. Choose **Quit Segue** from the right-click menu to exit.
+
+Sign-in launch is off by default. After saving all three outputs, open **Preferences** and choose **Enable at sign-in** to start quietly with automatic switching the next time you sign in. **Disable at sign-in** removes the current user's launch entry. Quitting affects only the current session.
+
+Windows starts the exact executable you registered. If you move the app or switch builds, disable sign-in launch in the old copy first, then enable it in the new one.
