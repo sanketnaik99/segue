@@ -27,7 +27,7 @@ You can choose your fallback speakers, preview the routing before enabling it, a
 
 | Choose fallback speakers | Compare playback defaults |
 | --- | --- |
-| ![Device picker shows available outputs and labels the devices already assigned to Game and Chat](docs/screenshots/device-picker.jpg) | ![Output details shows the current speakers and proposed Game and Chat defaults for each Windows role](docs/screenshots/output-details.jpg) |
+| ![Device picker shows available outputs and labels the devices already assigned to Game and Chat](docs/screenshots/choose-fallback-speakers.jpg) | ![Output details shows the current speakers and proposed Game and Chat defaults for each Windows role](docs/screenshots/compare-playback-defaults.jpg) |
 
 These screenshots come from Segue running on Windows in preview mode with simulated devices.
 
