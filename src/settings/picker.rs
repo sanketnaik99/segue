@@ -128,6 +128,8 @@ impl Picker {
         ][i];
         let mut list = div()
             .id("device-list")
+            .role(gpui::Role::ListBox)
+            .aria_label(title)
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
             .max_h(px(
@@ -139,6 +141,9 @@ impl Picker {
             let selected = self.choices[i].as_ref() == Some(&row.id);
             let mut item = div()
                 .id(("device", index))
+                .role(gpui::Role::ListBoxOption)
+                .aria_selected(selected)
+                .aria_label(format!("{} {}", row.name, row.hint))
                 .flex()
                 .items_center()
                 .gap_3()
@@ -207,6 +212,8 @@ impl Picker {
         );
         let card = div()
             .id("chooser")
+            .role(gpui::Role::Dialog)
+            .aria_label(title)
             .occlude()
             .w(px(520.))
             .p_4()
@@ -214,7 +221,7 @@ impl Picker {
             .shadow_lg()
             .border_1()
             .border_color(rgb(FERN))
-            .bg(rgb(0x203c34))
+            .bg(rgb(DEEP))
             .child(
                 div()
                     .px_3()

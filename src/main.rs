@@ -183,6 +183,8 @@ impl Preview {
 fn button(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
+        .role(gpui::Role::Button)
+        .aria_label(label)
         .tab_index(0)
         .border_1()
         .border_color(gpui::transparent_black())
@@ -245,20 +247,22 @@ impl Render for Preview {
                     .map(|w| div().px_5().py_2().child(w.clone())),
             );
         if !details && let Some((p, link)) = data {
-            let message = match p.preview(*link, &self.selected) {
-                Err(reason) => Some(format!("Paused · {reason}")),
-                Ok(_) if !automatic => Some(
-                    "Preview only · Review output details before enabling automatic switching."
-                        .to_string(),
-                ),
-                _ => None,
-            };
             return root
-                .children(message.map(|text| div().px_5().py_2().bg(rgb(HUNTER)).child(text)))
+                .children(
+                    status_notice(p, *link, &self.selected, automatic)
+                        .map(|notice| notice.render(cx)),
+                )
                 .child(self.studio(p, *link, window, cx))
                 .into_any_element();
         }
         root.child(self.settings(window, cx)).into_any_element()
+    }
+}
+
+#[cfg(windows)]
+fn sync_motion(cx: &mut App) {
+    if let Ok(reduced) = headset_switcher::desktop::reduced_motion() {
+        cx.set_reduce_motion(reduced);
     }
 }
 
@@ -278,7 +282,21 @@ fn open_settings(
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..Default::default()
         },
-        move |_, _| view,
+        move |window, cx| {
+            #[cfg(windows)]
+            {
+                sync_motion(cx);
+                view.update(cx, |_, cx| {
+                    cx.observe_window_activation(window, |_, window, cx| {
+                        if window.is_window_active() {
+                            sync_motion(cx);
+                        }
+                    })
+                    .detach();
+                });
+            }
+            view
+        },
     )
 }
 

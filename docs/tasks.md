@@ -72,7 +72,9 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 ### 5.4 Motion and verification
 
 - [x] Animate the product, lighting and shadow together after confirmed switches. Handle rapid reversals from the current frame and avoid replay on polling or window reopen.
-- [ ] Honor reduced motion. Check keyboard navigation, visible focus, contrast, long device names and layout at 100%, 125%, 150% and 200% Windows scaling.
+- [x] Read Windows animation preferences on open and activation, label picker controls for accessibility and test small-text contrast on solid surfaces.
+- [x] Show a recovery action when switching pauses and a comparison link when current defaults differ from the expected route.
+- [ ] Verify reduced motion, keyboard navigation, screen-reader announcements, visible focus, contrast over artwork, long device names and layout at 100%, 125%, 150% and 200% Windows scaling.
 - [ ] Exercise setup, switching, pause, recovery and override scenarios with simulated data. Verify real hardware separately using the [acceptance checklist](hardware.md#acceptance-checks-for-the-eventual-app).
 
 ## 6. Verify the first release

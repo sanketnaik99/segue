@@ -31,6 +31,10 @@ Open **Settings** or **Output details** to review all three roles. Stop switchin
 
 In the hardware comparison, Windows kept both Game and Chat active under the same endpoint IDs when the headset was on and when it was off. Both endpoints became unavailable when the receiver was unplugged. See the [hardware notes](docs/hardware.md#power-and-receiver-comparison) for the observed states.
 
+If switching pauses, choose **Check outputs** to review the assignments. **Compare** shows how the current Windows defaults differ from the expected route without changing them. Hover over a shortened device name in the overview to see its full name.
+
+Segue checks the Windows animation preference when the window opens or regains focus. Turning off Windows animation effects skips the product transition and control animations.
+
 ## System tray and Windows sign-in
 
 Closing settings leaves Segue in the notification area. Look for a two-tone S on a dark green tile, including under hidden icons. Double-click the icon or right-click and choose **Open**. Launching the app again also opens the existing settings window. Use **Quit** in the tray menu to stop monitoring and exit.

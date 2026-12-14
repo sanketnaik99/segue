@@ -178,7 +178,7 @@ impl Preview {
             .flex_col()
             .p_4()
             .gap_2()
-            .bg(rgb(0x203c34))
+            .bg(rgb(DEEP))
             .child(
                 div()
                     .mt_2()
@@ -196,7 +196,7 @@ impl Preview {
                 button(id, title)
                     .bg(gpui::transparent_black())
                     .when(self.panel == panel, |s| {
-                        s.bg(rgb(SAGE)).text_color(rgb(PINE))
+                        s.bg(rgb(SAGE)).text_color(rgb(DEEP))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.open_panel(panel);
@@ -306,6 +306,9 @@ impl Preview {
                 row = row.child(
                     div()
                         .id(("choose", i))
+                        .role(gpui::Role::Button)
+                        .aria_expanded(expanded)
+                        .aria_label(format!("{} · {}", TARGETS[i], label(p, &choices[i])))
                         .track_focus(&self.picker_focus.as_ref().unwrap()[i])
                         .cursor_pointer()
                         .flex()

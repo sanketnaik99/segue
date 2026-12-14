@@ -141,6 +141,7 @@ impl gpui::AssetSource for Assets {
             .collect())
     }
 }
+pub const DEEP: u32 = 0x203c34;
 pub const PINE: u32 = 0x344e41;
 pub const SAGE: u32 = 0xa3b18a;
 pub const DUST: u32 = 0xdad7cd;
@@ -353,7 +354,7 @@ impl Preview {
                 div()
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_size(px((unit * 1.55).max(11.)))
-                    .text_color(rgb(SAGE))
+                    .text_color(rgb(DUST))
                     .child("W I N D O W S   D E F A U L T"),
             )
             .child(
@@ -365,6 +366,11 @@ impl Preview {
             )
             .child(
                 div()
+                    .id("device-name")
+                    .tooltip({
+                        let name = subtitle.to_owned();
+                        move |_, cx| cx.new(|_| controls::Hint(name.clone())).into()
+                    })
                     .text_size(px(unit * 2.85))
                     .truncate()
                     .child(subtitle.to_owned()),
@@ -423,6 +429,7 @@ impl Preview {
                 )
         };
         let footer = div()
+            .bg(rgb(DEEP))
             .flex()
             .items_center()
             .flex_none()
@@ -534,5 +541,124 @@ mod tests {
             destination(&p, &Selection::default()),
             Destination::Unavailable
         );
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Notice {
+    Paused(String),
+    Different,
+    Preview,
+}
+
+pub fn status_notice(
+    p: &Playback,
+    link: ConnectionState,
+    selected: &Selection,
+    automatic: bool,
+) -> Option<Notice> {
+    match p.preview(link, selected) {
+        Err(_) if link == ConnectionState::Unknown && automatic => Some(Notice::Paused(
+            "Check the receiver. Segue will check again automatically.".into(),
+        )),
+        Err(reason) => Some(Notice::Paused(reason)),
+        Ok(_) if !automatic => Some(Notice::Preview),
+        Ok(changes) if changes.iter().any(Option::is_some) => Some(Notice::Different),
+        Ok(_) => None,
+    }
+}
+
+impl Notice {
+    pub fn render(self, cx: &mut Context<Preview>) -> gpui::Div {
+        use settings::Panel;
+        let (title, body, action, panel) = match self {
+            Self::Paused(reason) => ("Switching paused", reason, "Check outputs", Panel::Outputs),
+            Self::Different => (
+                "Windows defaults differ",
+                "Segue keeps your current outputs until the next routing change.".into(),
+                "Compare",
+                Panel::Roles,
+            ),
+            Self::Preview => (
+                "Auto-switch is off",
+                "Windows keeps your current playback defaults.".into(),
+                "Review outputs",
+                Panel::Outputs,
+            ),
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_5()
+            .py_2()
+            .bg(rgb(DEEP))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .id("switch-status")
+                    .role(gpui::Role::Status)
+                    .aria_label(format!("{title}. {body}"))
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(SAGE))
+                            .child(title),
+                    )
+                    .child(body),
+            )
+            .child(
+                button("review", action).on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_panel(panel);
+                    cx.notify()
+                })),
+            )
+    }
+}
+
+#[cfg(test)]
+mod notice_tests {
+    use super::*;
+    #[test]
+    fn status_reflects_observed_defaults_and_clears_on_recovery() {
+        let mut view = Preview::studio_preview();
+        let (mut p, link) = view.snapshot.take().unwrap().unwrap();
+        let status = |p: &Playback, link, auto| status_notice(p, link, &view.selected, auto);
+        assert_eq!(status(&p, link, true), None);
+        assert_eq!(status(&p, link, false), Some(Notice::Preview));
+        assert!(matches!(
+            status(&p, ConnectionState::Unknown, true),
+            Some(Notice::Paused(_))
+        ));
+        p.defaults[2] = view.selected[2].clone();
+        assert_eq!(status(&p, link, true), Some(Notice::Different));
+        let chat = p.devices.remove(1);
+        assert!(matches!(status(&p, link, true), Some(Notice::Paused(_))));
+        p.devices.push(chat);
+        p.defaults[2] = view.selected[1].clone();
+        assert_eq!(status(&p, link, true), None);
+    }
+
+    #[test]
+    fn small_text_has_sufficient_contrast() {
+        fn luminance(color: u32) -> f64 {
+            [16, 8, 0]
+                .into_iter()
+                .zip([0.2126, 0.7152, 0.0722])
+                .map(|(shift, weight)| {
+                    let c = f64::from((color >> shift) & 255u32) / 255.;
+                    weight
+                        * if c <= 0.04045 {
+                            c / 12.92
+                        } else {
+                            ((c + 0.055) / 1.055).powf(2.4)
+                        }
+                })
+                .sum()
+        }
+        for (light, dark) in [(SAGE, DEEP), (DUST, PINE), (DUST, HUNTER), (DUST, DEEP)] {
+            assert!((luminance(light) + 0.05) / (luminance(dark) + 0.05) >= 4.5);
+        }
     }
 }

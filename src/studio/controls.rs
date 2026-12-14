@@ -38,18 +38,19 @@ pub(super) fn divider() -> gpui::Div {
     div().flex_none().w(px(1.)).h(px(24.)).bg(rgb(FERN))
 }
 
-struct Hint(&'static str);
+pub(super) struct Hint(pub(super) String);
 impl Render for Hint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .bg(rgb(0x203c34))
+            .bg(rgb(DEEP))
             .text_color(rgb(DUST))
             .text_sm()
             .rounded_md()
             .px_3()
             .py_2()
             .shadow_md()
-            .child(self.0)
+            .child(self.0.clone())
+            .max_w(px(420.))
     }
 }
 
@@ -87,7 +88,7 @@ pub(super) fn control(
         .tab_index(0)
         .role(Role::Button)
         .aria_label(label)
-        .tooltip(move |_, cx| cx.new(|_| Hint(label)).into())
+        .tooltip(move |_, cx| cx.new(|_| Hint(label.into())).into())
         .cursor_pointer()
         .flex()
         .items_center()
@@ -161,7 +162,7 @@ impl Preview {
                 .w(px(42.))
                 .h(px(23.))
                 .rounded_full()
-                .bg(rgb(0x203c34))
+                .bg(rgb(DEEP))
                 .child(
                     div()
                         .absolute()

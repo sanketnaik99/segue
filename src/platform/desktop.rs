@@ -12,6 +12,26 @@ use winreg::{
     enums::{HKEY_CURRENT_USER, KEY_SET_VALUE},
 };
 
+/// Read the current user's Windows animation preference on window activation.
+pub fn reduced_motion() -> windows::core::Result<bool> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut enabled = windows::core::BOOL::default();
+    // SAFETY: This synchronous, read-only query is valid on the UI thread.
+    // The output BOOL lives through the call. Windows retains no pointer and
+    // returns no allocation for the caller to release.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(std::ptr::from_mut(&mut enabled).cast()),
+            Default::default(),
+        )?;
+    }
+    Ok(!enabled.as_bool())
+}
+
 /// A session-local auto-reset event both elects the owner and forwards Open.
 /// The first process holds the handle until the GUI exits.
 pub struct Instance(OwnedHandle);
