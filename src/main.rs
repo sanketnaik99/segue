@@ -48,10 +48,10 @@ fn sample() -> Result<(Playback, ConnectionState), String> {
 
 #[derive(Default)]
 struct Preview {
-    demo: Option<ConnectionState>,
     details: bool,
     panel: settings::Panel,
-    picker: Option<usize>,
+    picker: Option<settings::Picker>,
+    picker_focus: Option<[gpui::FocusHandle; 3]>,
     draft: Option<Selection>,
     simulated: bool,
     startup: bool,
@@ -124,6 +124,7 @@ impl Preview {
             return;
         }
         self.timer = None;
+        self.picker = None;
         self.busy = true;
         let selected = self.selected.clone();
         let mut monitor = self.monitor.take();
@@ -191,67 +192,45 @@ fn button(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
         .px_4()
         .py_2()
         .bg(rgb(HUNTER))
-        .hover(|s| s.border_color(rgb(SAGE)))
+        .hover(|s| s.border_color(rgb(SAGE)).opacity(0.92))
+        .active(|s| s.opacity(0.76))
         .child(label)
 }
 
 impl Render for Preview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(link) = self.demo {
-            return self.demo_scene(link, window, cx).into_any_element();
+        let focus = window
+            .use_state(cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        if window.focused(cx).is_none() {
+            window.focus(&focus, cx);
         }
+        self.picker_focus
+            .get_or_insert_with(|| std::array::from_fn(|_| cx.focus_handle().tab_stop(true)));
         let data = self.snapshot.as_ref().and_then(|r| r.as_ref().ok());
         let setup = self.selected.iter().any(Option::is_none);
         let details = self.details || setup || data.is_none();
         let automatic = self.automatic();
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .when(!automatic && !self.busy && !self.simulated, |s| {
-                s.child(
-                    button("refresh", "Refresh")
-                        .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-                )
-            })
-            .when(self.simulated, |s| s.child("Setup preview"))
-            .when(!details, |s| {
-                s.child(
-                    button(
-                        "automatic",
-                        if automatic {
-                            "Stop auto-switch"
-                        } else {
-                            "Auto-switch"
-                        },
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if automatic {
-                            this.toggle(cx);
-                        } else {
-                            this.open_panel(settings::Panel::Outputs);
-                            cx.notify()
-                        }
-                    })),
-                )
-            })
-            .when(!setup && data.is_some(), |s| {
-                s.child(
-                    button("settings", if details { "Overview" } else { "Settings" }).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            if details {
-                                this.details = false;
-                                this.draft = None;
-                                this.picker = None;
-                            } else {
-                                this.open_panel(settings::Panel::Outputs);
-                            }
-                            cx.notify()
-                        }),
-                    ),
-                )
-            });
+        let actions = self.header_actions(window, details, !setup && data.is_some(), cx);
         let root = div()
+            .track_focus(&focus)
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if let Some(picker) = &this.picker
+                    && picker.navigate(event, window, cx)
+                {
+                    cx.stop_propagation();
+                }
+            }))
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "tab" if event.keystroke.modifiers.shift => window.focus_prev(cx),
+                    "tab" => window.focus_next(cx),
+                    "escape" if this.picker.is_some() => this.close_picker(window, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -314,11 +293,7 @@ fn main() {
                     if setup_preview {
                         Preview::setup_preview()
                     } else {
-                        Preview {
-                            demo: Some(ConnectionState::Connected),
-                            selected: ["game", "chat", "desk"].map(|key| Some(key.to_owned())),
-                            ..Default::default()
-                        }
+                        Preview::studio_preview()
                     }
                 });
                 cx.spawn(async move |cx| {

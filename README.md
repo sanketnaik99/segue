@@ -49,7 +49,9 @@ From the repository root in PowerShell, open the preview with
 cargo run --locked
 ```
 
-In **Audio outputs**, review the Game and Chat suggestions and choose your fallback speakers. Segue suggests only unique active matches for the Xbox headset. Choose **Save only** to keep Windows defaults unchanged or **Save & enable auto-switch** to start monitoring. Returning to Overview discards unsaved edits. The app saves endpoint IDs in `%LOCALAPPDATA%\Headset Switcher\outputs.json`. If an output disappears, reselect it or reconnect it and refresh. The preview pauses when the wireless state is unknown or a required target is missing or ambiguous.
+In **Audio outputs**, review the Game and Chat suggestions and choose your fallback speakers. Segue suggests only unique active matches for the Xbox headset. Choose **Save only** to keep Windows defaults unchanged or **Save & enable auto-switch** to start monitoring. Edits stay in place while you review **Output details** or **Preferences**. Choose **Undo edits** to restore saved choices or **Discard changes** to leave without saving. The app saves endpoint IDs in `%LOCALAPPDATA%\Headset Switcher\outputs.json`. If an output disappears, reselect it or reconnect it and refresh. The preview pauses when the wireless state is unknown or a required target is missing or ambiguous.
+
+Use Tab and Shift+Tab to move between controls. Enter or Space opens a device picker. The chooser shows the current selection first and marks devices assigned to other roles. Use Up and Down to move through available devices, Home or End to jump to either end, and Enter to choose. Escape, Cancel or clicking the dimmed background dismisses the chooser without changing your draft.
 
 To see the three defaults and active playback devices without changing any settings, run
 
@@ -69,7 +71,7 @@ The probe prints `Connected`, `Disconnected`, or `Unknown`. Append `-- --interac
 
 ## Studio preview
 
-Try the animated headset and speaker views with synthetic devices. This mode skips the tray, saved settings, Windows audio and sign-in registration.
+Use **Preview · Disconnect** and **Preview · Connect** to try both destinations. The Studio preview starts with simulated Auto-switch on. Turn it off to see the link change while the playback defaults stay put. Use the gear to review settings or **Output details** to compare roles. This mode skips the tray, saved settings, Windows audio and sign-in registration.
 
 ```powershell
 cargo run --locked -- --studio-preview

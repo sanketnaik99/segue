@@ -1,4 +1,6 @@
 use super::*;
+mod controls;
+use controls::*;
 use gpui::{ObjectFit, StyledImage, img, relative};
 use std::borrow::Cow;
 
@@ -11,7 +13,12 @@ pub fn title_bar(window: &Window, actions: gpui::Div) -> gpui::Div {
         .pl_4()
         .gap_2()
         .child(img(raster("mark", 36., window)).size(px(36.)))
-        .child(div().text_2xl().child("Segue"));
+        .child(
+            div()
+                .text_2xl()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child("Segue"),
+        );
     #[cfg(windows)]
     let brand = brand.window_control_area(gpui::WindowControlArea::Drag);
     let bar = div()
@@ -184,11 +191,11 @@ fn layer(name: &'static str, x: f32, y: f32, w: f32, h: f32) -> impl IntoElement
 
 // Store progress on the window so reopening never replays an old switch.
 #[derive(Default)]
-struct Transition {
+struct Transition<const MS: u16> {
     target: Option<f32>,
     start: Option<(std::time::Instant, f32)>,
 }
-impl Transition {
+impl<const MS: u16> Transition<MS> {
     fn frame(
         &mut self,
         target: Option<f32>,
@@ -206,7 +213,7 @@ impl Transition {
         }
         let current = match self.start {
             Some((at, value)) => {
-                let t = (now.duration_since(at).as_secs_f32() / 0.46).min(1.);
+                let t = (now.duration_since(at).as_secs_f32() / (MS as f32 / 1000.)).min(1.);
                 if t >= 1. {
                     self.start = None;
                     from
@@ -223,66 +230,35 @@ impl Transition {
     }
 }
 impl Preview {
-    fn switch_view(&mut self) {
-        match self.demo {
-            Some(ConnectionState::Connected) => self.demo = Some(ConnectionState::Disconnected),
-            Some(_) => self.demo = Some(ConnectionState::Connected),
-            None => self.open_panel(settings::Panel::Roles),
+    pub fn studio_preview() -> Self {
+        let mut view = Self::setup_preview();
+        view.selected = ["0", "1", "2"].map(|id| Some(id.into()));
+        view.monitor = Some(Default::default());
+        if let Some(Ok((p, _))) = &mut view.snapshot {
+            p.defaults = ["0", "0", "1"].map(|id| Some(id.into()));
+        }
+        view
+    }
+    fn simulate_link(&mut self) {
+        if !self.simulated {
+            return;
+        }
+        let automatic = self.automatic();
+        if let Some(Ok((p, link))) = &mut self.snapshot {
+            *link = if *link == ConnectionState::Connected {
+                ConnectionState::Disconnected
+            } else {
+                ConnectionState::Connected
+            };
+            if automatic && let Ok(changes) = p.preview(*link, &self.selected) {
+                for (role, next) in p.defaults.iter_mut().zip(changes) {
+                    if next.is_some() {
+                        *role = next;
+                    }
+                }
+            }
         }
     }
-    // A standalone, synthetic preview never creates a tray or starts the monitor.
-    pub fn demo_scene(
-        &self,
-        link: ConnectionState,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let mut p = Playback::default();
-        p.devices = ["game", "chat", "desk"]
-            .map(|key| headset_switcher::Device {
-                id: key.to_owned(),
-                name: if key == "desk" {
-                    "PreSonus Eris 3.5"
-                } else {
-                    key
-                }
-                .into(),
-                state: "active",
-            })
-            .into();
-        p.defaults = p.preview(link, &self.selected).unwrap();
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(rgb(PINE))
-            .text_color(rgb(DUST))
-            .text_sm()
-            .child(title_bar(
-                window,
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child("Studio preview")
-                    .child(
-                        button(
-                            "simulate",
-                            if link == ConnectionState::Disconnected {
-                                "Show headset"
-                            } else {
-                                "Show speakers"
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.switch_view();
-                            cx.notify()
-                        })),
-                    ),
-            ))
-            .child(self.studio(&p, link, window, cx))
-    }
-
     pub fn studio(
         &self,
         p: &Playback,
@@ -324,7 +300,7 @@ impl Preview {
             _ => None,
         };
         let now = std::time::Instant::now();
-        let motion = window.use_state(cx, |_, _| Transition::default());
+        let motion = window.use_state(cx, |_, _| Transition::<460>::default());
         let reduced = cx.reduce_motion();
         let frame = motion.update(cx, |state, _| state.frame(target, now, reduced));
         if frame != target {
@@ -375,20 +351,21 @@ impl Preview {
             .w(relative(if illustrated { 0.38 } else { 0.84 }))
             .child(
                 div()
-                    .text_size(px(unit * 1.65))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_size(px((unit * 1.55).max(11.)))
                     .text_color(rgb(SAGE))
                     .child("W I N D O W S   D E F A U L T"),
             )
             .child(
                 div()
                     .mt_3()
-                    .text_size(px(unit * 8.4))
+                    .text_size(px(unit * 8.75))
                     .line_height(px(unit * 10.))
                     .child(title),
             )
             .child(
                 div()
-                    .text_size(px(unit * 2.75))
+                    .text_size(px(unit * 2.85))
                     .truncate()
                     .child(subtitle.to_owned()),
             )
@@ -400,12 +377,10 @@ impl Preview {
                     .gap_2()
                     .text_size(px(unit * 2.))
                     .child(
-                        div()
-                            .size_3()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(rgb(SAGE))
-                            .when(link == ConnectionState::Connected, |d| d.bg(rgb(SAGE))),
+                        gpui::svg()
+                            .data(wireless_icon(link))
+                            .size(px((unit * 3.4).clamp(22., 40.)))
+                            .text_color(rgb(SAGE)),
                     )
                     .child(wireless),
             );
@@ -422,24 +397,43 @@ impl Preview {
             }
             "Unavailable".into()
         };
-        let summary = |name: &'static str, value: String| {
-            div().flex().flex_1().min_w_0().gap_3().child(name).child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(rgb(SAGE))
-                    .child(value),
-            )
+        let summary = |icon: &'static [u8], name: &'static str, value: String| {
+            div()
+                .flex()
+                .items_center()
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .child(gpui::svg().data(icon).size(px(24.)).flex_none())
+                .child(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .when(width < 820., |d| d.flex_col())
+                        .when(width >= 820., |d| d.gap_3())
+                        .child(div().flex_none().child(name))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(SAGE))
+                                .child(value),
+                        ),
+                )
         };
         let footer = div()
             .flex()
             .items_center()
+            .flex_none()
             .px_5()
             .py_3()
             .gap_4()
+            .text_size(px((unit * 1.8).clamp(14., 19.)))
             .border_t_1()
             .border_color(rgb(FERN))
             .child(summary(
+                GAME,
                 "Games & media",
                 if p.defaults[0] == p.defaults[1] {
                     label(0)
@@ -447,20 +441,15 @@ impl Preview {
                     "Split".into()
                 },
             ))
-            .child(summary("Voice calls", label(2)))
+            .child(divider())
+            .child(summary(MIC, "Voice calls", label(2)))
+            .child(divider())
             .child(
-                div()
-                    .id("details")
-                    .cursor_pointer()
-                    .p_2()
-                    .hover(|s| s.text_color(rgb(SAGE)))
-                    .child(if self.demo.is_some() {
-                        "Switch preview   ›"
-                    } else {
-                        "Output details   ›"
-                    })
+                control(window, cx, "details", "Output details")
+                    .child("Output details")
+                    .child(gpui::svg().data(NEXT).size_4())
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.switch_view();
+                        this.open_panel(settings::Panel::Roles);
                         cx.notify()
                     })),
             );
@@ -478,7 +467,7 @@ mod tests {
     use super::*;
     #[test]
     fn motion_reverses_without_jumping_and_skips_reduced_motion() {
-        let mut state = Transition::default();
+        let mut state = Transition::<460>::default();
         let now = std::time::Instant::now();
         let half = now + std::time::Duration::from_millis(230);
         assert_eq!(state.frame(Some(0.), now, false), Some(0.));
@@ -488,6 +477,22 @@ mod tests {
         assert_eq!(state.frame(Some(0.), half, true), Some(0.));
         assert_eq!(state.frame(None, half, false), None);
         assert_eq!(state.frame(Some(1.), half, false), Some(1.));
+    }
+
+    #[test]
+    fn studio_preview_keeps_wireless_and_defaults_independent() {
+        let mut view = Preview::studio_preview();
+        assert!(view.simulated && view.automatic());
+        view.simulate_link();
+        let (p, link) = view.snapshot.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!(*link, ConnectionState::Disconnected);
+        assert_eq!(destination(p, &view.selected), Destination::Speakers);
+        view.simulate_link();
+        view.monitor = None;
+        view.simulate_link();
+        let (p, link) = view.snapshot.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!(*link, ConnectionState::Disconnected);
+        assert_eq!(destination(p, &view.selected), Destination::Headset);
     }
 
     #[test]

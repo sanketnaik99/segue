@@ -56,6 +56,7 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 
 ### 5.2 Main window
 
+- [x] Add an animated Auto-switch control, vector status and playback icons, and a compact footer for narrow windows. Share the main controls with the Studio preview.
 - [ ] Define shared GPUI styles for the [palette](design.md#step-5-color-palette), typography, spacing, icons, hover, focus and disabled states.
 - [x] Build the header, product view and footer against simulated headset and speaker states. Compare both with the approved composition before wiring in live data.
 - [x] Show actual defaults separately from wireless status and proposed changes. Cover manual overrides, mixed roles, unavailable readings and partial writes in plain Rust tests.

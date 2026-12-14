@@ -1,6 +1,17 @@
 use super::*;
-use gpui::{Div, img};
+use gpui::{Animation, AnimationExt, Div, img};
+use std::time::Duration;
+
+fn reveal(body: Div, key: (&'static str, usize), milliseconds: u64) -> impl IntoElement {
+    body.with_animation(
+        key,
+        Animation::new(Duration::from_millis(milliseconds)).with_easing(gpui::ease_out_quint()),
+        |view, t| view.relative().left(px(8. * (1. - t))).opacity(t),
+    )
+}
 use headset_switcher::Device;
+mod picker;
+pub use picker::Picker;
 
 #[derive(Default, Clone, Copy, PartialEq)]
 pub enum Panel {
@@ -95,6 +106,22 @@ impl Preview {
             ..Default::default()
         }
     }
+    fn edit_choices(&mut self, next: Selection) {
+        // Preserve explicit clears on first run, even when both suggested roles
+        // have been cleared. Saved setups can return to a clean state.
+        let configured = self.selected.iter().all(Option::is_some);
+        self.draft = (!configured || next != self.selected).then_some(next);
+    }
+
+    pub fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(picker) = self.picker.take()
+            && let Some(handles) = &self.picker_focus
+        {
+            window.focus(&handles[picker.slot], cx);
+        }
+        cx.notify();
+    }
+
     pub fn open_panel(&mut self, panel: Panel) {
         self.details = true;
         self.panel = panel;
@@ -189,7 +216,7 @@ impl Preview {
             .child(img(raster("headset", 144., window)).w_full().h(px(144.)))
             .child(div().text_center().text_sm().child(status));
         let page = div()
-            .id("settings-page")
+            .id(("settings-page", self.panel as usize))
             .flex_1()
             .min_w_0()
             .overflow_y_scroll()
@@ -220,7 +247,9 @@ impl Preview {
             .flex_1()
             .min_h_0()
             .child(rail)
-            .child(page.child(body))
+            .relative()
+            .child(page.child(reveal(body, ("panel", self.panel as usize), 180)))
+            .children(self.picker.as_ref().map(|picker| picker.render(window, cx)))
     }
 
     fn outputs(
@@ -249,7 +278,7 @@ impl Preview {
             .iter()
             .enumerate()
         {
-            let expanded = self.picker == Some(i);
+            let expanded = self.picker.as_ref().is_some_and(|picker| picker.slot == i);
             let mut row = div()
                 .flex()
                 .items_center()
@@ -277,7 +306,7 @@ impl Preview {
                 row = row.child(
                     div()
                         .id(("choose", i))
-                        .tab_index(0)
+                        .track_focus(&self.picker_focus.as_ref().unwrap()[i])
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -289,72 +318,24 @@ impl Preview {
                         .border_1()
                         .border_color(rgb(if expanded { DUST } else { FERN }))
                         .bg(rgb(HUNTER))
-                        .hover(|s| s.border_color(rgb(SAGE)))
+                        .hover(|s| s.border_color(rgb(SAGE)).bg(rgb(0x406449)))
+                        .active(|s| s.opacity(0.84))
                         .focus_visible(|s| s.border_color(rgb(DUST)))
                         .child(value)
-                        .child(if expanded { "−" } else { "⌄" })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.picker = (!expanded).then_some(i);
+                        .child(div().text_lg().child("›"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if let Some(Ok((p, _))) = &this.snapshot {
+                                let choices = this
+                                    .draft
+                                    .clone()
+                                    .unwrap_or_else(|| suggestions(p, &this.selected));
+                                this.picker = Some(Picker::new(i, p, choices, window, cx));
+                            }
                             cx.notify()
                         })),
                 );
             }
             body = body.child(row);
-            if expanded && !automatic {
-                let mut menu = div().mb_3().rounded_md().p_2().bg(rgb(0x203c34));
-                for (index, d) in p
-                    .devices
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, d)| d.state == "active")
-                {
-                    let id = Some(d.id.clone());
-                    let used = choices.iter().position(|other| other == &id);
-                    let selectable = p.available(&d.id) && used.is_none_or(|slot| slot == i);
-                    let mut next = choices.clone();
-                    next[i] = id.clone();
-                    let hint = if !p.available(&d.id) {
-                        "Ambiguous"
-                    } else if used == Some(i) {
-                        "Selected"
-                    } else {
-                        used.map_or("", |slot| TARGETS[slot])
-                    };
-                    menu = menu.child(
-                        div()
-                            .id(("device", index))
-                            .flex()
-                            .gap_2()
-                            .p_2()
-                            .rounded_md()
-                            .child(div().flex_1().min_w_0().child(label(p, &id)))
-                            .child(hint)
-                            .when(selectable, |s| {
-                                s.tab_index(0)
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(rgb(HUNTER)))
-                                    .focus_visible(|s| s.bg(rgb(HUNTER)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.draft = Some(next.clone());
-                                        this.picker = None;
-                                        cx.notify()
-                                    }))
-                            }),
-                    );
-                }
-                if choices[i].is_some() {
-                    let mut cleared = choices.clone();
-                    cleared[i] = None;
-                    menu = menu.child(button("clear", "Clear selection").on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.draft = Some(cleared.clone());
-                            this.picker = None;
-                            cx.notify()
-                        },
-                    )));
-                }
-                body = body.child(menu);
-            }
         }
         let message = match p.preview(link, choices) {
             Err(e) => format!("Switching paused · {e}"),
@@ -398,6 +379,23 @@ impl Preview {
                     button("save", "Save only")
                         .on_click(cx.listener(|this, _, _, cx| this.confirm(false, cx))),
                 );
+        }
+        if self.draft.is_some() && !automatic {
+            actions = actions.child(
+                button(
+                    "reset",
+                    if setup {
+                        "Reset suggestions"
+                    } else {
+                        "Undo edits"
+                    },
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.draft = None;
+                    this.picker = None;
+                    cx.notify();
+                })),
+            );
         }
         body.child(actions)
     }
@@ -500,6 +498,27 @@ mod tests {
         p.devices.remove(2);
         assert!(!ready(&p, &choices));
         assert_eq!(suggestions(&p, &choices), choices);
+    }
+
+    #[test]
+    fn reversing_an_edit_restores_saved_state() {
+        let mut view = Preview::setup_preview();
+        view.selected = ["0", "1", "2"].map(|id| Some(id.into()));
+        let mut changed = view.selected.clone();
+        changed[2] = None;
+        view.edit_choices(changed);
+        assert!(view.draft.is_some());
+        view.open_panel(Panel::Roles);
+        assert!(view.draft.is_some());
+        view.edit_choices(view.selected.clone());
+        assert!(view.draft.is_none());
+    }
+
+    #[test]
+    fn explicit_clears_suppress_first_run_suggestions() {
+        let mut view = Preview::setup_preview();
+        view.edit_choices(Selection::default());
+        assert_eq!(view.draft, Some(Selection::default()));
     }
 
     #[test]
