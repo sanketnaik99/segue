@@ -19,5 +19,7 @@ pub use platform::apply_changes;
 #[cfg(windows)]
 pub use platform::desktop;
 #[cfg(windows)]
+pub use platform::notifications;
+#[cfg(windows)]
 pub use platform::read_playback;
 pub use routing::*;

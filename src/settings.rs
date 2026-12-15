@@ -172,7 +172,9 @@ impl Preview {
         self.picker = None;
         self.details = false;
         if enable {
-            self.toggle(cx)
+            self.toggle(cx);
+        } else {
+            self.refresh(cx);
         }
         cx.notify()
     }
@@ -402,7 +404,24 @@ impl Preview {
         body.child(actions)
     }
 
-    fn preferences(&self, _cx: &mut Context<Self>) -> Div {
+    fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.update_check, updates::Check::Checking) {
+            return;
+        }
+        self.update_check = updates::Check::Checking;
+        cx.notify();
+        let task = cx.background_spawn(async { updates::latest_release() });
+        cx.spawn(async move |view, cx| {
+            let result = task.await;
+            let _ = view.update(cx, |view, cx| {
+                view.update_check = updates::Check::Finished(result);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn preferences(&self, cx: &mut Context<Self>) -> Div {
         let page = div().child(heading(
             "Preferences",
             "Manage how Segue runs in the background.",
@@ -425,7 +444,7 @@ impl Preview {
                                 "Enable at sign-in"
                             },
                         )
-                        .on_click(_cx.listener(|this, _, _, cx| this.toggle_startup(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_startup(cx))),
                     ),
             )
             .child(
@@ -434,7 +453,51 @@ impl Preview {
                     .child("Starts quietly with automatic switching using your saved outputs."),
             )
             .children(self.startup_error.clone());
-        page.child(div().mt_6().pt_4().border_t_1().border_color(rgb(FERN)).text_lg().child("System tray"))
+        let (status, release_url) = match &self.update_check {
+            updates::Check::Idle => (None, None),
+            updates::Check::Checking => (Some("Checking GitHub for updates…".into()), None),
+            updates::Check::Finished(Ok(version)) => {
+                if updates::is_newer(version) {
+                    (
+                        Some(format!("Version {version} is available.")),
+                        Some(updates::release_page(version)),
+                    )
+                } else {
+                    (
+                        Some(format!("You're up to date. Latest release {version}.")),
+                        None,
+                    )
+                }
+            }
+            updates::Check::Finished(Err(error)) => (Some((*error).into()), None),
+        };
+        let updates = div()
+            .mt_6()
+            .pt_4()
+            .border_t_1()
+            .border_color(rgb(FERN))
+            .child(div().text_lg().child("Updates"))
+            .child(
+                div()
+                    .mt_2()
+                    .child(format!("Installed version {}", updates::VERSION)),
+            )
+            .children(status.map(|status| div().mt_1().child(status)))
+            .child(
+                action_row()
+                    .mt_3()
+                    .flex_wrap()
+                    .child(
+                        button("check-updates", "Check for updates")
+                            .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx))),
+                    )
+                    .children(release_url.map(|url| {
+                        styled_button("open-release", "Open download page", ButtonStyle::Primary)
+                            .on_click(move |_, _, cx| cx.open_url(&url))
+                    })),
+            );
+        page.child(updates)
+    .child(div().mt_6().pt_4().border_t_1().border_color(rgb(FERN)).text_lg().child("System tray"))
     .child(div().mt_2().child("Closing the window keeps Segue running. Double-click the tray icon to reopen it, or choose Quit to end this session."))
     }
 }

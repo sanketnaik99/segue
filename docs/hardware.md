@@ -105,6 +105,14 @@ In a follow-up with the headset left connected, the read-only receiver probe ret
 
 The user confirmed that live headset switching works. The report covers basic switching. Individual acceptance cases and sustained use with Synapse still need recorded results.
 
+On December 14, 2026, with Auto-switch off, unplugging the USB receiver made Segue show the saved Game and Chat outputs as unavailable. Reconnecting the receiver with the headset off restored both output labels. Both changes appeared without a manual refresh, and Windows kept Realtek as the default for all three playback roles.
+
+With Auto-switch still off, selecting BlackShark Game in Windows appeared in Output details without a manual refresh. Console and Multimedia moved to Game and Communications stayed on Realtek. With Auto-switch on and the headset connected, Segue set Game/Game/Chat. A manual change to Realtek for Console and Multimedia persisted across two readbacks seven seconds apart, with Communications still on Chat.
+
+The same Segue process and manual override were present after the first headset-on sleep attempt. The Windows System log showed no sleep or wake event, and the notification observer received no resume callback during that attempt.
+
+In a later manual test, the user confirmed that Segue showed the expected headset state and playback defaults after waking Windows with the headset on and again with it off. The test verified the visible result after wake. The earlier observer did not cover these two passes.
+
 Use the Xbox headset with its 2.4 GHz receiver and a separate fallback speaker device. In Segue, confirm the three assignments and enable Auto-switch. Use **Output details** to observe Console, Multimedia, and Communications. Note your microphone default, volumes, and any app-specific audio routes before testing.
 
 | Check | Expected result |
@@ -114,6 +122,7 @@ Use the Xbox headset with its 2.4 GHz receiver and a separate fallback speaker d
 | With playback on the headset, disconnect or disable the selected fallback speakers, then power off the headset with the receiver still plugged in. Reconnect or re-enable the speakers. | Segue reports that speakers are missing and preserves the current defaults while the speakers are unavailable. It recovers to speakers once they return. |
 | With the headset connected and Auto-switch on, change a Windows playback default manually. Then power-cycle the headset. | Segue keeps the override until the route changes. The power cycle reapplies the configured route. |
 | Sleep and resume with Auto-switch on. Repeat with the headset in the other power state. | Segue follows the observed link and available outputs. Watch for duplicate processes, unexpected windows, or repeated switching. |
+| With Auto-switch off, connect or remove a playback device and change a Windows playback default. Reopen **Output details** if the window was closed. | The available outputs and displayed defaults refresh without using Segue's refresh button. Auto-switch stays off. |
 | Choose **Stop** from the tray around the time of a device check, then power-cycle the headset. | A check already in progress may finish. Subsequent power changes leave defaults alone until Auto-switch is enabled again. Only count the in-flight case if you can tell that a check was active. |
 | Enable launch at sign-in and sign in once with the headset on and once with it off. Then disable launch at sign-in and sign in again. | Both enabled sign-ins start quietly and select the expected route. After disabling it, Segue stays closed. |
 

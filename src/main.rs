@@ -1,9 +1,12 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(any(windows, test))]
+mod refresh;
 mod settings;
 mod studio;
 #[cfg(windows)]
 mod tray;
+mod updates;
 #[cfg(not(windows))]
 use gpui::TaskExt;
 use gpui::{
@@ -55,10 +58,13 @@ struct Preview {
     simulated: bool,
     startup: bool,
     startup_error: Option<String>,
+    update_check: updates::Check,
     monitor: Option<headset_switcher::Monitor>,
     busy: bool,
+    checking_automatically: bool,
     stop_pending: bool,
-    timer: Option<gpui::Task<()>>,
+    #[cfg(windows)]
+    refresh_schedule: refresh::Schedule,
     failure: Option<String>,
     snapshot: Option<Result<(Playback, ConnectionState), String>>,
     selected: Selection,
@@ -68,7 +74,7 @@ impl Preview {
     // During an automatic poll the worker owns the monitor. Keep displaying
     // the last snapshot until a new result is available.
     fn automatic(&self) -> bool {
-        self.monitor.is_some() || (self.busy && self.snapshot.is_some())
+        self.monitor.is_some() || self.checking_automatically
     }
 
     #[cfg(windows)]
@@ -93,7 +99,6 @@ impl Preview {
             return;
         }
         if self.monitor.take().is_some() {
-            self.timer = None;
             cx.notify();
             return;
         }
@@ -122,21 +127,62 @@ impl Preview {
         cx.notify();
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.read_devices(None, cx);
+    }
+
+    #[cfg(windows)]
+    fn refresh_notifications(
+        &mut self,
+        changes: headset_switcher::notifications::Changes,
+        cx: &mut Context<Self>,
+    ) {
+        use refresh::Refresh;
+        let now = std::time::Instant::now();
+        let automatic = self.automatic();
+        if changes.resumed || (changes.topology && !automatic) {
+            self.refresh_schedule.request(now, Refresh::Receiver);
+        } else if changes.playback {
+            self.refresh_schedule.request(now, Refresh::Playback);
+        }
+        match self.refresh_schedule.take(now, self.busy, automatic) {
+            Some(Refresh::Receiver) => self.refresh(cx),
+            Some(Refresh::Playback) => {
+                let link = self
+                    .snapshot
+                    .as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .map_or(ConnectionState::Unknown, |(_, link)| *link);
+                self.read_devices(Some(link), cx);
+            }
+            None => {}
+        }
+    }
+
+    // A cached link is for display only. Routing runs with a fresh receiver sample.
+    fn read_devices(&mut self, display_link: Option<ConnectionState>, cx: &mut Context<Self>) {
         if self.busy || self.simulated {
             return;
         }
-        self.timer = None;
-        self.picker = None;
+        let check_receiver = display_link.is_none();
         self.busy = true;
         let selected = self.selected.clone();
-        let mut monitor = self.monitor.take();
-        let automatic = monitor.is_some();
-        if !automatic {
-            self.snapshot = None;
+        let mut monitor = if check_receiver {
+            self.monitor.take()
+        } else {
+            None
+        };
+        self.checking_automatically = monitor.is_some();
+        if check_receiver && !self.checking_automatically {
             cx.notify();
         }
         let task = cx.background_spawn(async move {
-            let mut snapshot = sample();
+            let mut snapshot = match display_link {
+                #[cfg(windows)]
+                Some(link) => headset_switcher::read_playback(false)
+                    .map(|playback| (playback, link))
+                    .map_err(|error| error.to_string()),
+                _ => sample(),
+            };
             let mut failure = None;
             #[cfg(windows)]
             if let (Some(state), Ok((p, link))) = (&mut monitor, &mut snapshot)
@@ -157,27 +203,36 @@ impl Preview {
             (snapshot, monitor, failure)
         });
         cx.spawn(async move |this, cx| {
-            let (snapshot, mut monitor, failure) = task.await;
+            let (snapshot, monitor, failure) = task.await;
             let _ = this.update(cx, |this, cx| {
-                if std::mem::take(&mut this.stop_pending) {
-                    monitor = None;
-                }
-                let changed = this.snapshot.as_ref() != Some(&snapshot)
-                    || this.failure != failure
-                    || this.automatic() != monitor.is_some();
+                let automatic = this.automatic();
+                let mut changed = this.snapshot.as_ref() != Some(&snapshot);
                 this.busy = false;
-                this.monitor = monitor;
-                this.failure = failure;
-                this.snapshot = Some(snapshot);
-                if this.monitor.is_some() {
-                    this.timer = Some(cx.spawn(async move |view, cx| {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_secs(3))
-                            .await;
-                        let _ = view.update(cx, |view, cx| view.refresh(cx));
-                    }));
+                this.checking_automatically = false;
+                if check_receiver {
+                    #[cfg(windows)]
+                    this.refresh_schedule
+                        .receiver_finished(std::time::Instant::now());
+                    this.monitor = monitor;
+                    changed |= this.failure != failure || !automatic;
+                    this.failure = failure;
+                } else if let (Some(monitor), Ok((playback, _))) = (&mut this.monitor, &snapshot) {
+                    monitor.note_missing_outputs(playback);
                 }
-                if changed {
+                if std::mem::take(&mut this.stop_pending) {
+                    this.monitor = None;
+                }
+                let previous = this
+                    .snapshot
+                    .as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .map(|(p, _)| p);
+                let current = snapshot.as_ref().ok().map(|(p, _)| p);
+                if previous != current {
+                    this.picker = None;
+                }
+                this.snapshot = Some(snapshot);
+                if changed || automatic != this.automatic() {
                     cx.notify();
                 }
             });

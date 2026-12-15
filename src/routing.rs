@@ -153,6 +153,16 @@ pub struct Monitor {
 }
 
 impl Monitor {
+    /// Record a missing required output between receiver checks. Recovery
+    /// still needs a fresh link observation before it can change defaults.
+    pub fn note_missing_outputs(&mut self, playback: &Playback) {
+        if let Some((_, selected, ready)) = &mut self.previous {
+            for (ready, id) in ready.iter_mut().zip(selected) {
+                *ready &= id.as_ref().is_some_and(|id| playback.available(id));
+            }
+        }
+    }
+
     pub fn observe(
         &mut self,
         p: &Playback,
@@ -209,6 +219,11 @@ mod monitor_tests {
         p.devices[1].state = "unplugged";
         assert!(monitor.observe(&p, Connected, &selected).is_none());
         p.devices[1].state = "active";
+        assert!(monitor.observe(&p, Connected, &selected).is_some());
+        p.devices[1].state = "unplugged";
+        monitor.note_missing_outputs(&p);
+        p.devices[1].state = "active";
+        monitor.note_missing_outputs(&p);
         assert!(monitor.observe(&p, Connected, &selected).is_some());
         assert_eq!(
             monitor.observe(&p, Disconnected, &selected),

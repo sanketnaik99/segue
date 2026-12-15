@@ -27,3 +27,9 @@ The tooltip and panel show Windows playback separately from the wireless link. W
 Sign-in launch is off by default. After saving all three outputs, open **Preferences** and choose **Enable at sign-in** to start quietly with automatic switching the next time you sign in. **Disable at sign-in** removes the current user's launch entry. Quitting affects only the current session.
 
 Windows starts the exact executable you registered. If you move the app or switch builds, disable sign-in launch in the old copy first, then enable it in the new one.
+
+## Updating Segue
+
+In **Settings → Preferences**, choose **Check for updates** to compare your installed version with the latest Windows release on GitHub. If a newer version is available, choose **Open download page** and download `Segue.exe` from the release assets.
+
+Choose **Quit Segue** from the tray menu, replace your existing `Segue.exe` in the same folder, then open it. Your saved output assignments carry over and Windows sign-in still points to the same executable.

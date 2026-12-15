@@ -5,8 +5,8 @@ Update the package version in `Cargo.toml`, run `cargo check` to refresh `Cargo.
 Push the release commit to `main` and wait for **Windows build** to pass. From that same commit, run these commands with the matching version.
 
 ```powershell
-git tag -a v0.2.0 -m "Segue v0.2.0"
-git push origin v0.2.0
+git tag -a v0.3.0 -m "Segue v0.3.0"
+git push origin v0.3.0
 ```
 
 Each push starts one [Windows build](../.github/workflows/build.yml) run. Branches and other tags build and test in debug mode. For a `vMAJOR.MINOR.PATCH` tag, the build job checks the package version, builds the optimized Windows x64 app, and runs tests in release mode.

@@ -174,6 +174,9 @@ pub fn run(
     quiet: bool,
 ) {
     let preview = instance.is_none();
+    let notifications = (!preview)
+        .then(headset_switcher::notifications::Watcher::start)
+        .and_then(Result::ok);
     let status = std::rc::Rc::new(std::cell::Cell::new(Status::read(view.read(cx))));
     tray.sync(status.get(), preview);
     let last = status.clone();
@@ -231,15 +234,9 @@ pub fn run(
                 action = Some(Action::Open);
             }
             if quitting {
-                // Let any in-flight role changes and their readback finish.
-                if cx.update(|cx| {
-                    view.update(cx, |state, _| {
-                        state.timer = None;
-                        !state.busy
-                    })
-                }) {
-                    drop(subscription);
-                    cx.update(|cx| cx.quit());
+                // Stop scheduling new device work and let an in-flight write
+                // and its readback finish before tearing down notifications.
+                if cx.update(|cx| !view.read(cx).busy) {
                     break;
                 }
             } else if let Some(intent) = action.take() {
@@ -286,16 +283,30 @@ pub fn run(
                     if let Some(task) = result
                         && task.await.is_err()
                     {
-                        cx.update(|cx| cx.quit());
-                        break;
+                        quitting = true;
                     }
                 }
             }
 
+            if !preview && !quitting {
+                let changes = notifications
+                    .as_ref()
+                    .map_or_else(Default::default, |n| n.take());
+                cx.update(|cx| {
+                    view.update(cx, |state, cx| state.refresh_notifications(changes, cx))
+                });
+            }
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(100))
                 .await;
         }
+        drop(subscription);
+        if let Some(notifications) = notifications {
+            cx.background_executor()
+                .spawn(async move { notifications.stop() })
+                .await;
+        }
+        cx.update(|cx| cx.quit());
     })
     .detach();
 }
@@ -312,9 +323,9 @@ fn tray_distinguishes_link_from_playback_and_respects_review() {
     assert_eq!(status.link, "Headset disconnected");
     assert!(matches!(status.action(), Action::Stop));
     view.monitor = None;
-    view.busy = true;
+    view.checking_automatically = true;
     assert!(matches!(Status::read(&view).action(), Action::Stop));
-    view.busy = false;
+    view.checking_automatically = false;
     let status = Status::read(&view);
     assert!(matches!(status.action(), Action::Review));
     assert_eq!(status.playback(), "Last check · Headset");

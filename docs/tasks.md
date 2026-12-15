@@ -49,8 +49,6 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 - [x] Mock up the [speakers view](segue-speakers.png) with matching perspective and lighting.
 - [x] Prepare transparent [BlackShark](../assets/blackshark-v3-pro.png) and [Eris 3.5](../assets/eris-3-5.png) renders without glow or floor shadows. The speaker pair shares one image with a transparent gap at the midpoint.
 - [x] Create separate [Studio lighting layers](design.md#studio-lighting) and preview both products with their shadows.
-- [ ] Verify redistribution rights for both generated product images and their visible logos before release.
-  - The repository has no recorded license for the renders or their logos. The [Razer guidelines](https://www.razer.com/legal/trademark-use-guidelines) restrict logo use, and the [PreSonus trademark page](https://www.presonus.com/pages/trademarks) did not establish permission for the speaker render.
 - [x] Apply Segue to the window, executable icon and tray. Preserve existing assignments, single-instance detection and sign-in identifiers.
 
 ### 5.2 Main window
@@ -94,11 +92,15 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 - [ ] If moving from a development build to `Segue.exe` with launch at sign-in enabled, confirm Windows launches only the intended copy.
   - A read-only check found one per-user Segue startup entry for the development build. The move to the portable executable has yet to be tested.
 - [x] Update the [README](../README.md) with installation, first-run setup, troubleshooting, and instructions for disabling startup and quitting the app.
+- [x] Add Windows device and resume notifications, coalesce refreshes, and keep polling the receiver every three seconds while Auto-switch is on.
+- [x] Verify live notification delivery for output changes with Auto-switch off, and verify playback and headset status after resume and manual default changes with Auto-switch on. See the [hardware acceptance checks](hardware.md#hardware-acceptance-checks).
 
 ## Deferred
 
-- [ ] Add Windows device notifications and refresh handling for launch, resume, and settings changes. Keep polling the receiver for wireless link changes. Ship the existing three-second polling for the first release if it passes the hardware checks.
-- [ ] Test upgrades across releases once there are published versions to upgrade from.
+- [ ] Add opt-in in-place updates. Sign Windows release artifacts, verify the download before installing it, and use a helper to replace `Segue.exe` after Segue exits. Relaunch with the same executable path and restore the previous copy if the new version fails to start.
+- [ ] Verify a live upgrade from v0.1.0 to v0.2.0, including launch at sign-in.
+  - Both published `Segue.exe` downloads matched their GitHub SHA-256 digests and embedded version numbers. An isolated test using the settings code from both release tags confirmed that v0.2.0 reads complete and partial v0.1.0 assignments without rewriting them. v0.1.0 also reads assignments saved by v0.2.0.
+  - Both versions register the absolute executable path for sign-in. Replacing `Segue.exe` at the same path keeps the existing command valid. If the path changes, enable launch at sign-in from the new copy to update the entry, then verify which copy starts at the next sign-in.
 
 ## Future scope
 

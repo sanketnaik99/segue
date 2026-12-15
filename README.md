@@ -15,13 +15,15 @@ With Auto-switch enabled, Segue checks the wireless link every three seconds and
 
 You can choose your fallback speakers, preview the routing before enabling it, and compare the current Windows defaults with the expected outputs. Segue runs in the system tray and can start automatically at Windows sign-in.
 
+Segue refreshes playback devices and defaults when Windows reports changes and checks the headset after Windows resumes from sleep.
+
 | Speaker fallback | Paused switching |
 | --- | --- |
 | ![Studio shows Speakers as the Windows default after the headset disconnects](docs/screenshots/studio-speakers.jpg) | ![Studio keeps playback on speakers and offers Check outputs while the wireless link is unknown](docs/screenshots/studio-paused.jpg) |
 
 ## Install and set up
 
-1. Download `Segue.exe` from [GitHub Releases](https://github.com/sanketnaik99/razer-headset-switcher/releases) when a Windows release is available. Keep it in a folder you plan to use long term, particularly if you enable launch at sign-in. To build from source, see [Development](docs/development.md).
+1. Download `Segue.exe` from the [latest GitHub release](https://github.com/sanketnaik99/segue/releases/latest). Keep it in a folder you plan to use long term, particularly if you enable launch at sign-in. To build from source, see [Development](docs/development.md).
 2. Connect the Xbox headset’s 2.4 GHz receiver and open Segue. In **Audio outputs**, review the suggested Game and Chat outputs and choose your fallback speakers.
 3. Select **Save & enable auto-switch** to start switching, or **Save only** to keep the current Windows defaults and review the route first.
 
@@ -30,6 +32,8 @@ You can choose your fallback speakers, preview the routing before enabling it, a
 | ![Device picker shows available outputs and labels the devices already assigned to Game and Chat](docs/screenshots/choose-fallback-speakers.jpg) | ![Output details shows the current speakers and proposed Game and Chat defaults for each Windows role](docs/screenshots/compare-playback-defaults.jpg) |
 
 These screenshots come from Segue running on Windows in preview mode with simulated devices.
+
+Use **Settings → Preferences → Check for updates** to see if a newer Windows release is available. See [Updating Segue](docs/usage.md#updating-segue) for replacement steps.
 
 ## Troubleshooting and exit
 
