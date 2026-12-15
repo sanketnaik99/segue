@@ -49,6 +49,66 @@ pub(crate) fn interactive(element: Stateful<Div>, focus: u32) -> Stateful<Div> {
         .active(|s| s.opacity(0.84))
 }
 
+pub(crate) fn switch_track(position: f32) -> Div {
+    div()
+        .relative()
+        .flex_none()
+        .w(px(42.))
+        .h(px(23.))
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(FERN))
+        .bg(rgb(DEEP))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded_full()
+                .bg(rgb(SAGE))
+                .opacity(position),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(2.))
+                .left(px(2. + 19. * position))
+                .size(px(17.))
+                .rounded_full()
+                .bg(rgb(DUST))
+                .child(
+                    div()
+                        .size_full()
+                        .rounded_full()
+                        .bg(rgb(PINE))
+                        .opacity(position),
+                ),
+        )
+}
+
+#[cfg(windows)]
+pub(crate) fn preference_switch(
+    id: &'static str,
+    label: &'static str,
+    enabled: bool,
+) -> Stateful<Div> {
+    interactive(control_frame(id), DUST)
+        .role(Role::Switch)
+        .aria_label(label)
+        .aria_toggled(if enabled {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .tab_index(0)
+        .flex()
+        .items_center()
+        .gap_3()
+        .py_2()
+        .hover(|s| s.bg(rgb(SAGE).alpha(0.14)))
+        .child(div().flex_1().text_lg().child(label))
+        .child(switch_track(if enabled { 1. } else { 0. }))
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum ButtonStyle {
     Secondary,

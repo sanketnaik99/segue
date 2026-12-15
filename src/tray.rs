@@ -10,6 +10,7 @@ use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
+mod overlay;
 mod panel;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -211,6 +212,8 @@ pub fn run(
         };
         let mut quitting = false;
         let mut suppress_up = false;
+        let mut retry_overlay_at = std::time::Instant::now();
+        let mut overlay_pulse = overlay::Pulse::default();
         loop {
             action = pending.take().or(action);
             for event in TrayIconEvent::receiver().try_iter() {
@@ -332,6 +335,19 @@ pub fn run(
                         }
                         state.refresh_notifications(changes, cx);
                     })
+                });
+            }
+            if !quitting
+                && std::time::Instant::now() >= retry_overlay_at
+                && let Some(task) = cx.update(|cx| overlay::sync(cx, &view, &mut overlay_pulse))
+                && let Err(error) = task.await
+            {
+                retry_overlay_at = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                cx.update(|cx| {
+                    view.update(cx, |state, cx| {
+                        state.overlay_error = Some(format!("Could not open the overlay. {error}"));
+                        cx.notify();
+                    });
                 });
             }
             cx.background_executor()

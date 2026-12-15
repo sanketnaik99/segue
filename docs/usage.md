@@ -24,7 +24,7 @@ Closing settings leaves Segue in the notification area. Look for a two-tone S on
 
 The tooltip and panel show Windows playback separately from the wireless link. With Auto-switch off, **Last check** shows the last reading. **Stop** lets an in-flight check finish and stops future checks. **Review** opens the assignments for confirmation. Choose **Quit Segue** from the right-click menu to exit.
 
-Sign-in launch is off by default. After saving all three outputs, open **Preferences** and choose **Enable at sign-in** to start quietly with automatic switching the next time you sign in. **Disable at sign-in** removes the current user's launch entry. Quitting affects only the current session.
+Sign-in launch is off by default. After saving all three outputs, turn on **Launch at Windows sign-in** in **Preferences** to start quietly with automatic switching the next time you sign in. Turning the switch off removes the current user's launch entry. Quitting affects only the current session.
 
 Windows starts the exact executable you registered. If you move the app or switch builds, disable sign-in launch in the old copy first, then enable it in the new one.
 

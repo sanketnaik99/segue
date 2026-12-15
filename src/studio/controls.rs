@@ -10,13 +10,17 @@ pub(crate) const GEAR: &[u8] = line_icon!(
     r#"<path d="M10 2h4l.6 2.6 2.1 1.2 2.6-.7 2 3.5-1.9 1.9v3l1.9 1.9-2 3.5-2.6-.7-2.1 1.2L14 22h-4l-.6-2.6-2.1-1.2-2.6.7-2-3.5 1.9-1.9v-3L2.7 8.6l2-3.5 2.6.7 2.1-1.2Z"/><circle cx="12" cy="12" r="3.4"/>"#
 );
 const REFRESH: &[u8] = line_icon!(r#"<path d="M20 10a8 8 0 1 0-.9 6M20 4v6h-6"/>"#);
-pub(super) const GAME: &[u8] = line_icon!(
+pub(crate) const GAME: &[u8] = line_icon!(
     r#"<path d="M8 5h8q4 0 5 6l1 6q0 4-3.5 2L15 16H9l-3.5 3Q2 21 2 17l1-6q1-6 5-6Z M6 11h4 M8 9v4 M15 12h.2 M18 10h.2"/>"#
 );
-pub(super) const MIC: &[u8] = line_icon!(
+pub(crate) const MIC: &[u8] = line_icon!(
     r#"<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0 M12 18v4 M9 22h6"/>"#
 );
-pub(super) const MIC_MUTED: &[u8] = line_icon!(
+#[cfg(windows)]
+pub(crate) const CHAT: &[u8] = line_icon!(
+    r#"<path d="M21 11.5a7.5 7.5 0 0 1-7.5 7.5H9l-6 3 1.5-5A7.5 7.5 0 0 1 10 4h3.5a7.5 7.5 0 0 1 7.5 7.5Z"/>"#
+);
+pub(crate) const MIC_MUTED: &[u8] = line_icon!(
     r#"<path d="M9 5a3 3 0 0 1 6 0v6m-5.5 1.7A3 3 0 0 0 12 14M5 11a7 7 0 0 0 11.9 5M19 11v1M12 18v4m-3 0h6M3 3l18 18"/>"#
 );
 pub(crate) const NEXT: &[u8] = line_icon!(r#"<path d="m9 5 7 7-7 7"/>"#);
@@ -149,30 +153,6 @@ impl Preview {
             );
         }
         if !details {
-            let track = div()
-                .relative()
-                .w(px(42.))
-                .h(px(23.))
-                .rounded_full()
-                .bg(rgb(DEEP))
-                .child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded_full()
-                        .bg(rgb(SAGE))
-                        .opacity(t),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(3.))
-                        .left(px(3. + 19. * t))
-                        .size(px(17.))
-                        .rounded_full()
-                        .bg(rgb(DUST))
-                        .child(div().size_full().rounded_full().bg(rgb(PINE)).opacity(t)),
-                );
             actions = actions
                 .child(
                     control(
@@ -194,7 +174,7 @@ impl Preview {
                         Toggled::False
                     })
                     .child("Auto-switch")
-                    .child(track)
+                    .child(switch_track(t))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if this.automatic() {
                             this.toggle(cx)

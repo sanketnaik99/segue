@@ -39,6 +39,20 @@ fn save(path: &Path, selected: &Selection) -> io::Result<()> {
 }
 
 #[cfg(windows)]
+fn overlay_settings_path() -> io::Result<PathBuf> {
+    Ok(settings_path()?.with_file_name("overlay.json"))
+}
+
+#[cfg(windows)]
+fn load_overlay() -> io::Result<bool> {
+    match fs::read(overlay_settings_path()?) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(windows)]
 fn sample() -> Result<(Playback, ConnectionState), String> {
     let playback = headset_switcher::read_playback(false).map_err(|e| e.to_string())?;
     Ok((playback, headset_switcher::read_xbox_receiver_connection()))
@@ -58,6 +72,10 @@ struct Preview {
     simulated: bool,
     startup: bool,
     startup_error: Option<String>,
+    #[cfg(windows)]
+    overlay_enabled: bool,
+    #[cfg(windows)]
+    overlay_error: Option<String>,
     update_check: updates::Check,
     monitor: Option<headset_switcher::Monitor>,
     busy: bool,
@@ -72,6 +90,24 @@ struct Preview {
     warning: Option<String>,
 }
 impl Preview {
+    #[cfg(windows)]
+    fn toggle_overlay(&mut self, cx: &mut Context<Self>) {
+        let enabled = !self.overlay_enabled;
+        let save = || {
+            let path = overlay_settings_path()?;
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, serde_json::to_vec(&enabled)?)
+        };
+        match if self.simulated { Ok(()) } else { save() } {
+            Ok(()) => {
+                self.overlay_enabled = enabled;
+                self.overlay_error = None;
+            }
+            Err(e) => self.overlay_error = Some(format!("Could not save overlay setting. {e}")),
+        }
+        cx.notify();
+    }
+
     // During an automatic poll the worker owns the monitor. Keep displaying
     // the last snapshot until a new result is available.
     fn automatic(&self) -> bool {
@@ -435,6 +471,13 @@ fn main() {
                         Err(e) => {
                             preview.startup_error =
                                 Some(format!("Could not read sign-in setting. {e}"))
+                        }
+                    }
+                    match load_overlay() {
+                        Ok(enabled) => preview.overlay_enabled = enabled,
+                        Err(e) => {
+                            preview.overlay_error =
+                                Some(format!("Could not read overlay setting. {e}"));
                         }
                     }
                     if quiet && preview.startup && preview.selected.iter().all(Option::is_some) {

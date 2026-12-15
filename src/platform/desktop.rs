@@ -12,6 +12,129 @@ use winreg::{
     enums::{HKEY_CURRENT_USER, KEY_SET_VALUE},
 };
 
+fn hwnd(
+    window: &impl raw_window_handle::HasWindowHandle,
+) -> Option<windows::Win32::Foundation::HWND> {
+    let raw_window_handle::RawWindowHandle::Win32(handle) = window.window_handle().ok()?.as_raw()
+    else {
+        return None;
+    };
+    Some(windows::Win32::Foundation::HWND(handle.hwnd.get() as _))
+}
+
+pub fn is_minimized(window: &impl raw_window_handle::HasWindowHandle) -> bool {
+    // SAFETY: The UI thread owns the window, and the borrowed window keeps its
+    // HWND live through this synchronous query. No allocations are returned.
+    hwnd(window).is_some_and(|hwnd| unsafe {
+        windows::Win32::UI::WindowsAndMessaging::IsIconic(hwnd).as_bool()
+    })
+}
+
+pub fn foreground_display() -> Option<u64> {
+    use windows::Win32::{
+        Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow},
+        UI::WindowsAndMessaging::GetForegroundWindow,
+    };
+    // SAFETY: These synchronous queries return system-owned handles and
+    // retain no pointers. The foreground window can disappear between calls.
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground.0.is_null() {
+            return None;
+        }
+        let display = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+        (!display.0.is_null()).then_some(display.0 as u64)
+    }
+}
+
+pub fn position_overlay(
+    window: &impl raw_window_handle::HasWindowHandle,
+    display: u64,
+    primary: bool,
+) {
+    use windows::Win32::{
+        Foundation::{HWND, RECT},
+        Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO},
+        UI::{
+            HiDpi::GetDpiForWindow,
+            Shell::{
+                ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, ABM_GETTASKBARPOS,
+                APPBARDATA, SHAppBarMessage,
+            },
+            WindowsAndMessaging::{
+                GWL_EXSTYLE, GetWindowLongW, GetWindowRect, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOSIZE,
+                SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos,
+                WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
+            },
+        },
+    };
+    if let Some(hwnd) = hwnd(window) {
+        // SAFETY: Called on the owning UI thread with a live HWND and a
+        // system-owned HMONITOR from GPUI. The initialized output structs live
+        // through the synchronous calls. Windows retains no pointers or allocations.
+        unsafe {
+            let style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let passive = WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+            SetWindowLongW(hwnd, GWL_EXSTYLE, style | passive.0 as i32);
+            if SetLayeredWindowAttributes(hwnd, Default::default(), 255, LWA_ALPHA).is_err() {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as i32);
+            }
+
+            let mut monitor = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let mut rect = RECT::default();
+            if !GetMonitorInfoW(HMONITOR(display as _), &mut monitor).as_bool()
+                || GetWindowRect(hwnd, &mut rect).is_err()
+            {
+                return;
+            }
+            let mut area = monitor.rcWork;
+            let screen = monitor.rcMonitor;
+            let mut bar = APPBARDATA {
+                cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                ..Default::default()
+            };
+            // Reserve auto-hidden bars even when the monitor's work area covers them.
+            let primary_bar = primary && SHAppBarMessage(ABM_GETTASKBARPOS, &mut bar) != 0;
+            for edge in [ABE_BOTTOM, ABE_RIGHT, ABE_TOP, ABE_LEFT] {
+                if primary_bar {
+                    if bar.uEdge != edge {
+                        continue;
+                    }
+                } else {
+                    bar.uEdge = edge;
+                    bar.rc = screen;
+                    let bar_window = HWND(SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut bar) as _);
+                    if bar_window.0.is_null() || GetWindowRect(bar_window, &mut bar.rc).is_err() {
+                        continue;
+                    }
+                }
+                let width = bar.rc.right - bar.rc.left;
+                let height = bar.rc.bottom - bar.rc.top;
+                match edge {
+                    ABE_BOTTOM => area.bottom = area.bottom.min(screen.bottom - height),
+                    ABE_RIGHT => area.right = area.right.min(screen.right - width),
+                    ABE_TOP => area.top = area.top.max(screen.top + height),
+                    ABE_LEFT => area.left = area.left.max(screen.left + width),
+                    _ => {}
+                }
+            }
+            let gap = (12 * GetDpiForWindow(hwnd) / 96) as i32;
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                (area.right - (rect.right - rect.left) - gap).max(area.left),
+                (area.bottom - (rect.bottom - rect.top) - gap).max(area.top),
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+            );
+        }
+    }
+}
+
 /// Read the current user's Windows animation preference on window activation.
 pub fn reduced_motion() -> windows::core::Result<bool> {
     use windows::Win32::UI::WindowsAndMessaging::{

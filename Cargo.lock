@@ -1986,6 +1986,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "raw-window-handle",
  "semver",
  "serde_json",
  "tray-icon",

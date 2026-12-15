@@ -5,6 +5,33 @@ use controls::*;
 use gpui::{ObjectFit, StyledImage, img, relative, rgb};
 use std::borrow::Cow;
 
+pub(crate) fn balance_status(balance: Option<u8>) -> gpui::Stateful<gpui::Div> {
+    let label = match balance {
+        Some(10) => "Game/Chat balance centered".into(),
+        Some(step) => format!("Game/Chat balance {step} of 20"),
+        None => "Game/Chat balance unknown".into(),
+    };
+    div()
+        .id("headset-balance")
+        .role(gpui::Role::Status)
+        .aria_label(label)
+}
+
+pub(crate) fn balance_blocks(balance: Option<u8>, gap: gpui::Pixels) -> gpui::Div {
+    div()
+        .flex()
+        .flex_1()
+        .items_center()
+        .gap(gap)
+        .children((0..=20).map(|segment| {
+            let lit = balance.is_some_and(|step| (step.min(10)..=step.max(10)).contains(&segment));
+            div()
+                .flex_1()
+                .h(px(if segment == 10 { 14. } else { 8. }))
+                .rounded_sm()
+                .bg(rgb(if lit { SAGE } else { DUST }).alpha(if lit { 1. } else { 0.25 }))
+        }))
+}
 pub fn title_bar(window: &Window, actions: gpui::Div) -> gpui::Div {
     let brand = div()
         .flex()
@@ -258,15 +285,7 @@ impl Preview {
     }
 
     fn balance_meter(balance: Option<u8>) -> impl IntoElement {
-        let label = match balance {
-            Some(10) => "Game/Chat balance centered".into(),
-            Some(step) => format!("Game/Chat balance {step} of 20"),
-            None => "Game/Chat balance unknown".into(),
-        };
-        div()
-            .id("headset-balance")
-            .role(gpui::Role::Status)
-            .aria_label(label)
+        balance_status(balance)
             .absolute()
             .left(relative(0.48))
             .bottom_3()
@@ -275,30 +294,10 @@ impl Preview {
             .items_center()
             .gap_3()
             .child("Game")
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .items_center()
-                    .gap_1()
-                    .children((0..=20).map(|segment| {
-                        let lit = balance
-                            .is_some_and(|step| (step.min(10)..=step.max(10)).contains(&segment));
-                        div()
-                            .flex_1()
-                            .h(px(if segment == 10 { 14. } else { 8. }))
-                            .rounded_sm()
-                            .bg(rgb(if lit { SAGE } else { DUST }).alpha(if lit {
-                                1.
-                            } else {
-                                0.25
-                            }))
-                    })),
-            )
+            .child(balance_blocks(balance, px(4.)))
             .child("Chat")
             .when(balance.is_none(), |track| track.child("Unknown"))
     }
-
     pub fn studio_preview() -> Self {
         let mut view = Self::setup_preview();
         view.selected = ["0", "1", "2"].map(|id| Some(id.into()));

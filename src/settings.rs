@@ -429,30 +429,27 @@ impl Preview {
         #[cfg(windows)]
         let page = page
             .child(
-                div()
+                preference_switch("startup", "Launch at Windows sign-in", self.startup)
                     .mt_4()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(div().flex_1().text_lg().child("Launch at Windows sign-in"))
-                    .child(
-                        button(
-                            "startup",
-                            if self.startup {
-                                "Disable at sign-in"
-                            } else {
-                                "Enable at sign-in"
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_startup(cx))),
-                    ),
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_startup(cx))),
             )
+            .child(div().child("Starts quietly with automatic switching using your saved outputs."))
+            .children(self.startup_error.clone())
             .child(
                 div()
-                    .mt_2()
-                    .child("Starts quietly with automatic switching using your saved outputs."),
+                    .mt_6()
+                    .pt_4()
+                    .border_t_1()
+                    .border_color(rgb(FERN))
+                    .child(
+                        preference_switch("overlay", "Game/Chat overlay", self.overlay_enabled)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_overlay(cx))),
+                    ),
             )
-            .children(self.startup_error.clone());
+            .child(div().child(
+                "Briefly shows balance or mute changes while Segue is minimized or in the tray.",
+            ))
+            .children(self.overlay_error.clone());
         let (status, release_url) = match &self.update_check {
             updates::Check::Idle => (None, None),
             updates::Check::Checking => (Some("Checking GitHub for updates…".into()), None),
@@ -476,26 +473,34 @@ impl Preview {
             .pt_4()
             .border_t_1()
             .border_color(rgb(FERN))
-            .child(div().text_lg().child("Updates"))
             .child(
                 div()
-                    .mt_2()
-                    .child(format!("Installed version {}", updates::VERSION)),
-            )
-            .children(status.map(|status| div().mt_1().child(status)))
-            .child(
-                action_row()
-                    .mt_3()
-                    .flex_wrap()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(div().text_lg().child("Updates"))
+                            .child(
+                                div()
+                                    .mt_2()
+                                    .child(format!("Installed version {}", updates::VERSION)),
+                            ),
+                    )
                     .child(
                         button("check-updates", "Check for updates")
+                            .flex_none()
                             .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx))),
-                    )
-                    .children(release_url.map(|url| {
-                        styled_button("open-release", "Open download page", ButtonStyle::Primary)
-                            .on_click(move |_, _, cx| cx.open_url(&url))
-                    })),
-            );
+                    ),
+            )
+            .children(status.map(|status| div().mt_1().child(status)))
+            .children(release_url.map(|url| {
+                action_row().mt_3().justify_end().child(
+                    styled_button("open-release", "Open download page", ButtonStyle::Primary)
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                )
+            }));
         page.child(updates)
     .child(div().mt_6().pt_4().border_t_1().border_color(rgb(FERN)).text_lg().child("System tray"))
     .child(div().mt_2().child("Closing the window keeps Segue running. Double-click the tray icon to reopen it, or choose Quit to end this session."))
