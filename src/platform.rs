@@ -1,5 +1,9 @@
 use std::{
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc::Sender,
+    },
     time::{Duration, Instant, SystemTime},
 };
 
@@ -16,7 +20,9 @@ use windows::{
             },
             Usb::GUID_DEVINTERFACE_USB_DEVICE,
         },
-        Foundation::{CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE},
+        Foundation::{
+            CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_TIMEOUT,
+        },
         Storage::FileSystem::{
             CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_MODE, FILE_SHARE_READ, FILE_SHARE_WRITE,
             OPEN_EXISTING, ReadFile, WriteFile,
@@ -26,12 +32,15 @@ use windows::{
             Threading::CreateEventW,
         },
     },
-    core::{GUID, PCWSTR},
+    core::{GUID, HRESULT, PCWSTR},
 };
 
 use crate::{
     ConnectionState,
-    receiver_report::{REPORT_LEN, battery_query, decode_battery_reply},
+    receiver_report::{
+        BALANCE_QUERY, BATTERY_QUERY, HeadsetControlEvent, MUTE_QUERY, REPORT_LEN,
+        decode_battery_reply, decode_control_event, decode_headset_reply, headset_query,
+    },
 };
 
 const RECEIVER_USB: &str = r"\\?\usb#vid_1532&pid_0a55#";
@@ -55,6 +64,43 @@ fn probe() -> Option<ConnectionState> {
         _ => return None,
     }
 
+    let handle = open_control()?;
+    query(&handle, BATTERY_QUERY, decode_battery_reply)
+}
+
+/// Reads native balance and physical mute once. Each absent value is unknown.
+pub fn read_xbox_receiver_controls() -> (Option<u8>, Option<bool>) {
+    let Ok(_probe) = PROBE_IN_PROGRESS.try_lock() else {
+        return (None, None);
+    };
+    if !interface_paths(&GUID_DEVINTERFACE_USB_DEVICE, RECEIVER_USB)
+        .is_some_and(|receivers| receivers.len() == 1)
+    {
+        return (None, None);
+    }
+    let read = |command, maximum| {
+        let handle = open_control()?;
+        query(&handle, command, |reply| {
+            decode_headset_reply(reply, command)
+        })
+        .filter(|value| *value <= maximum)
+    };
+    (
+        read(BALANCE_QUERY, 20),
+        read(MUTE_QUERY, 1).map(|value| value == 1),
+    )
+}
+
+fn open_control() -> Option<OwnedHandle> {
+    let control = control_path()?;
+    OwnedHandle::open_hid(
+        &control,
+        (GENERIC_READ | GENERIC_WRITE).0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+    )
+}
+
+fn control_path() -> Option<Vec<u16>> {
     // SAFETY: This call obtains a GUID by value and has no thread or allocation requirements.
     let hid_class = unsafe { HidD_GetHidGuid() };
     let mut control = None;
@@ -67,13 +113,109 @@ fn probe() -> Option<ConnectionState> {
             return None;
         }
     }
-    let control = control?;
-    let handle = OwnedHandle::open_hid(
-        &control,
-        (GENERIC_READ | GENERIC_WRITE).0,
-        FILE_SHARE_READ | FILE_SHARE_WRITE,
-    )?;
-    query(&handle)
+    control
+}
+
+/// Observes input reports on the Xbox receiver's vendor control collection.
+pub fn listen_xbox_receiver(
+    duration: Duration,
+    ready: impl FnMut(),
+    report: impl FnMut(Duration, &[u8]),
+) -> Result<usize, String> {
+    listen(Some(duration), None, ready, report)
+}
+
+/// Runs on a worker thread until stopped, sending validated physical control events.
+pub fn watch_xbox_receiver_controls(stop: &AtomicBool, events: Sender<HeadsetControlEvent>) {
+    while !stop.load(Ordering::Relaxed) {
+        let _ = listen(
+            None,
+            Some(stop),
+            || {},
+            |_, report| {
+                if let Some(event) = decode_control_event(report) {
+                    let _ = events.send(event);
+                }
+            },
+        );
+        if !stop.load(Ordering::Relaxed) {
+            std::thread::park_timeout(Duration::from_secs(1));
+        }
+    }
+}
+
+fn listen(
+    duration: Option<Duration>,
+    stop: Option<&AtomicBool>,
+    mut ready: impl FnMut(),
+    mut report: impl FnMut(Duration, &[u8]),
+) -> Result<usize, String> {
+    let receivers = interface_paths(&GUID_DEVINTERFACE_USB_DEVICE, RECEIVER_USB)
+        .ok_or("Could not enumerate USB receivers")?;
+    match receivers.len() {
+        0 => return Err("No matching Xbox receiver is present".into()),
+        1 => {}
+        _ => return Err("Multiple matching Xbox receivers are present".into()),
+    }
+    let path = control_path().ok_or("Could not identify a unique vendor HID collection")?;
+    let handle = OwnedHandle::open_hid(&path, GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .ok_or("Could not open the vendor HID collection for reading")?;
+    let event = OwnedHandle::io_event().ok_or("Could not create a HID read event")?;
+    let mut reports = 0;
+    let started = Instant::now();
+    ready();
+    while !stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
+        let timeout = if let Some(duration) = duration {
+            let Some(remaining) = duration.checked_sub(started.elapsed()) else {
+                break;
+            };
+            remaining.as_millis().clamp(1, u128::from(u32::MAX - 1)) as u32
+        } else {
+            200
+        };
+        let mut buffer = [0; REPORT_LEN];
+        let mut read = OVERLAPPED {
+            hEvent: event.0,
+            ..Default::default()
+        };
+        let mut count = 0;
+        // SAFETY: The handle and event are live, and the buffer and OVERLAPPED
+        // stay in place until completion or cancellation has been drained.
+        let result = unsafe {
+            match ReadFile(handle.0, Some(&mut buffer), None, Some(&mut read)) {
+                Ok(()) => {}
+                Err(error) if error.code() == ERROR_IO_PENDING.to_hresult() => {}
+                Err(error) => return Err(format!("Could not start HID read: {error}")),
+            }
+            let result = loop {
+                let result =
+                    GetOverlappedResultEx(handle.0, &raw const read, &mut count, timeout, false);
+                let timed_out = result
+                    .as_ref()
+                    .is_err_and(|error| error.code() == HRESULT::from_win32(WAIT_TIMEOUT.0));
+                // Keep the same read pending during idle periods.
+                if !timed_out || !stop.is_some_and(|stop| !stop.load(Ordering::Relaxed)) {
+                    break result;
+                }
+            };
+            if result.is_err() {
+                cancel_and_drain(handle.0, &raw const read);
+            }
+            result
+        };
+        match result {
+            Ok(()) => {
+                let bytes = buffer
+                    .get(..count as usize)
+                    .ok_or("Invalid HID report length")?;
+                reports += 1;
+                report(started.elapsed(), bytes);
+            }
+            Err(error) if error.code() == HRESULT::from_win32(WAIT_TIMEOUT.0) => continue,
+            Err(error) => return Err(format!("HID read failed: {error}")),
+        }
+    }
+    Ok(reports)
 }
 
 fn interface_paths(class: &GUID, prefix: &str) -> Option<Vec<Vec<u16>>> {
@@ -132,10 +274,10 @@ fn has_control_caps(handle: &OwnedHandle) -> Option<bool> {
     )
 }
 
-fn query(handle: &OwnedHandle) -> Option<ConnectionState> {
+fn query<T>(handle: &OwnedHandle, command: u8, decode: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
     let wall_started = SystemTime::now();
     let started = Instant::now();
-    let request = battery_query();
+    let request = headset_query(command);
     let input_event = OwnedHandle::io_event()?;
     let output_event = OwnedHandle::io_event()?;
     // The receiver uses a fixed transaction byte in replies. Clear queued input
@@ -175,7 +317,7 @@ fn query(handle: &OwnedHandle) -> Option<ConnectionState> {
         // Windows waits can exclude time spent suspended. Reject replies that
         // crossed the freshness window in wall time, including on resume.
         check_reply_age(started.elapsed(), wall_started.elapsed().ok()?)?;
-        if let Some(state) = decode_battery_reply(reply.get(..count)?) {
+        if let Some(state) = decode(reply.get(..count)?) {
             return Some(state);
         }
     }
@@ -268,7 +410,7 @@ impl Drop for OwnedHandle {
     }
 }
 mod playback;
-pub use playback::read_playback;
+pub use playback::{EndpointControls, EndpointReading, read_endpoint_controls, read_playback};
 mod policy;
 pub use policy::apply_changes;
 pub mod desktop;

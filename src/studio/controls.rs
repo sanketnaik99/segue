@@ -16,6 +16,9 @@ pub(super) const GAME: &[u8] = line_icon!(
 pub(super) const MIC: &[u8] = line_icon!(
     r#"<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0 M12 18v4 M9 22h6"/>"#
 );
+pub(super) const MIC_MUTED: &[u8] = line_icon!(
+    r#"<path d="M9 5a3 3 0 0 1 6 0v6m-5.5 1.7A3 3 0 0 0 12 14M5 11a7 7 0 0 0 11.9 5M19 11v1M12 18v4m-3 0h6M3 3l18 18"/>"#
+);
 pub(crate) const NEXT: &[u8] = line_icon!(r#"<path d="m9 5 7 7-7 7"/>"#);
 const LINK: &[u8] = line_icon!(
     r#"<path d="M2 8q10-9 20 0 M5.5 12q6.5-6 13 0 M9 16q3-3 6 0"/><circle cx="12" cy="19.5" r="1" fill="black"/>"#

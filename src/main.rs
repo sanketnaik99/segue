@@ -67,6 +67,7 @@ struct Preview {
     refresh_schedule: refresh::Schedule,
     failure: Option<String>,
     snapshot: Option<Result<(Playback, ConnectionState), String>>,
+    headset_controls: (Option<u8>, Option<bool>),
     selected: Selection,
     warning: Option<String>,
 }
@@ -127,7 +128,7 @@ impl Preview {
         cx.notify();
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.read_devices(None, cx);
+        self.read_devices(None, true, cx);
     }
 
     #[cfg(windows)]
@@ -145,25 +146,36 @@ impl Preview {
             self.refresh_schedule.request(now, Refresh::Playback);
         }
         match self.refresh_schedule.take(now, self.busy, automatic) {
-            Some(Refresh::Receiver) => self.refresh(cx),
+            Some(Refresh::Receiver) => self.read_devices(None, false, cx),
             Some(Refresh::Playback) => {
                 let link = self
                     .snapshot
                     .as_ref()
                     .and_then(|r| r.as_ref().ok())
                     .map_or(ConnectionState::Unknown, |(_, link)| *link);
-                self.read_devices(Some(link), cx);
+                self.read_devices(Some(link), false, cx);
             }
             None => {}
         }
     }
 
     // A cached link is for display only. Routing runs with a fresh receiver sample.
-    fn read_devices(&mut self, display_link: Option<ConnectionState>, cx: &mut Context<Self>) {
+    fn read_devices(
+        &mut self,
+        display_link: Option<ConnectionState>,
+        refresh_controls: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy || self.simulated {
             return;
         }
         let check_receiver = display_link.is_none();
+        let was_connected = self
+            .snapshot
+            .as_ref()
+            .and_then(|result| result.as_ref().ok())
+            .is_some_and(|(_, link)| *link == ConnectionState::Connected);
+        let refresh_controls = refresh_controls || !was_connected;
         self.busy = true;
         let selected = self.selected.clone();
         let mut monitor = if check_receiver {
@@ -200,13 +212,27 @@ impl Preview {
                     }
                 }
             }
-            (snapshot, monitor, failure)
+            let controls = match snapshot.as_ref() {
+                #[cfg(windows)]
+                Ok((_, ConnectionState::Connected)) if check_receiver && refresh_controls => {
+                    Some(headset_switcher::read_xbox_receiver_controls())
+                }
+                Ok((_, ConnectionState::Connected)) => None,
+                _ => Some((None, None)),
+            };
+            #[cfg(not(windows))]
+            let _ = refresh_controls;
+            (snapshot, monitor, failure, controls)
         });
         cx.spawn(async move |this, cx| {
-            let (snapshot, monitor, failure) = task.await;
+            let (snapshot, monitor, failure, controls) = task.await;
             let _ = this.update(cx, |this, cx| {
                 let automatic = this.automatic();
                 let mut changed = this.snapshot.as_ref() != Some(&snapshot);
+                if let Some(controls) = controls {
+                    changed |= this.headset_controls != controls;
+                    this.headset_controls = controls;
+                }
                 this.busy = false;
                 this.checking_automatically = false;
                 if check_receiver {

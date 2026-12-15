@@ -1,6 +1,11 @@
 use super::{Preview, settings, studio::*};
 use gpui::{App, Entity};
-use headset_switcher::{ConnectionState, desktop::Instance};
+use headset_switcher::{ConnectionState, HeadsetControlEvent, desktop::Instance};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
@@ -177,6 +182,17 @@ pub fn run(
     let notifications = (!preview)
         .then(headset_switcher::notifications::Watcher::start)
         .and_then(Result::ok);
+    let (control_tx, control_rx) = mpsc::channel();
+    let stop_controls = Arc::new(AtomicBool::new(false));
+    let control_worker = (!preview)
+        .then(|| {
+            let stop = stop_controls.clone();
+            std::thread::Builder::new()
+                .name("headset-controls".into())
+                .spawn(move || headset_switcher::watch_xbox_receiver_controls(&stop, control_tx))
+                .ok()
+        })
+        .flatten();
     let status = std::rc::Rc::new(std::cell::Cell::new(Status::read(view.read(cx))));
     tray.sync(status.get(), preview);
     let last = status.clone();
@@ -293,7 +309,29 @@ pub fn run(
                     .as_ref()
                     .map_or_else(Default::default, |n| n.take());
                 cx.update(|cx| {
-                    view.update(cx, |state, cx| state.refresh_notifications(changes, cx))
+                    view.update(cx, |state, cx| {
+                        if !state.busy {
+                            let previous = state.headset_controls;
+                            let connected =
+                                matches!(state.snapshot, Some(Ok((_, ConnectionState::Connected))));
+                            for event in control_rx.try_iter() {
+                                if connected {
+                                    match event {
+                                        HeadsetControlEvent::Balance(value) => {
+                                            state.headset_controls.0 = Some(value);
+                                        }
+                                        HeadsetControlEvent::MicMuted(value) => {
+                                            state.headset_controls.1 = Some(value);
+                                        }
+                                    }
+                                }
+                            }
+                            if previous != state.headset_controls {
+                                cx.notify();
+                            }
+                        }
+                        state.refresh_notifications(changes, cx);
+                    })
                 });
             }
             cx.background_executor()
@@ -301,6 +339,15 @@ pub fn run(
                 .await;
         }
         drop(subscription);
+        if let Some(worker) = control_worker {
+            stop_controls.store(true, Ordering::Relaxed);
+            worker.thread().unpark();
+            cx.background_executor()
+                .spawn(async move {
+                    let _ = worker.join();
+                })
+                .await;
+        }
         if let Some(notifications) = notifications {
             cx.background_executor()
                 .spawn(async move { notifications.stop() })

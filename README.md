@@ -17,6 +17,8 @@ You can choose your fallback speakers, preview the routing before enabling it, a
 
 Segue refreshes playback devices and defaults when Windows reports changes and checks the headset after Windows resumes from sleep.
 
+When the headset is connected, Segue shows its Game/Chat balance and physical mic mute state. It reads both at launch, when it detects a connection, and when you use **Refresh devices**. Physical changes appear as the receiver reports them.
+
 | Speaker fallback | Paused switching |
 | --- | --- |
 | ![Studio shows Speakers as the Windows default after the headset disconnects](docs/screenshots/studio-speakers.jpg) | ![Studio keeps playback on speakers and offers Check outputs while the wireless link is unknown](docs/screenshots/studio-paused.jpg) |

@@ -1,5 +1,7 @@
 # Razer BlackShark V3 Pro for Xbox hardware notes
 
+For the planned Game/Chat balance and mic mute tests, see [Balance and mute research](balance-and-mute.md).
+
 ## Receiver compatibility
 
 These observations apply to the Xbox model's 2.4 GHz USB receiver on Windows. The [detector](../src/platform.rs) matches Razer vendor ID `1532`, product ID `0A55`, and HID interface `05`. The [reply decoder](../src/receiver_report.rs) expects this receiver's report format. These are model identifiers shared by devices, not individual endpoint IDs.

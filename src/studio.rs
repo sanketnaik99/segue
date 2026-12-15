@@ -226,10 +226,84 @@ impl<const MS: u16> Transition<MS> {
     }
 }
 impl Preview {
+    fn headset_mic_status(&self) -> impl IntoElement {
+        let muted = self.headset_controls.1;
+        let mic = match muted {
+            Some(true) => "Headset mic muted",
+            Some(false) => "Headset mic unmuted",
+            None => "Headset mic status unknown",
+        };
+        let (label, foreground, fill) = match muted {
+            Some(true) => ("Mic muted", 0xffb4ac, 0x553431),
+            Some(false) => ("Mic on", DUST, DEEP),
+            None => ("Mic unknown", DUST, DEEP),
+        };
+        action_row()
+            .id("headset-mic-status")
+            .role(gpui::Role::Status)
+            .aria_label(mic)
+            .flex_none()
+            .gap_1()
+            .px_2p5()
+            .py_1p5()
+            .rounded_full()
+            .bg(rgb(fill))
+            .text_size(px(13.))
+            .text_color(rgb(foreground))
+            .child(
+                icon(if muted == Some(true) { MIC_MUTED } else { MIC }, 15.)
+                    .text_color(rgb(foreground)),
+            )
+            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label))
+    }
+
+    fn balance_meter(balance: Option<u8>) -> impl IntoElement {
+        let label = match balance {
+            Some(10) => "Game/Chat balance centered".into(),
+            Some(step) => format!("Game/Chat balance {step} of 20"),
+            None => "Game/Chat balance unknown".into(),
+        };
+        div()
+            .id("headset-balance")
+            .role(gpui::Role::Status)
+            .aria_label(label)
+            .absolute()
+            .left(relative(0.48))
+            .bottom_3()
+            .w(relative(0.40))
+            .flex()
+            .items_center()
+            .gap_3()
+            .child("Game")
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .items_center()
+                    .gap_1()
+                    .children((0..=20).map(|segment| {
+                        let lit = balance
+                            .is_some_and(|step| (step.min(10)..=step.max(10)).contains(&segment));
+                        div()
+                            .flex_1()
+                            .h(px(if segment == 10 { 14. } else { 8. }))
+                            .rounded_sm()
+                            .bg(rgb(if lit { SAGE } else { DUST }).alpha(if lit {
+                                1.
+                            } else {
+                                0.25
+                            }))
+                    })),
+            )
+            .child("Chat")
+            .when(balance.is_none(), |track| track.child("Unknown"))
+    }
+
     pub fn studio_preview() -> Self {
         let mut view = Self::setup_preview();
         view.selected = ["0", "1", "2"].map(|id| Some(id.into()));
         view.monitor = Some(Default::default());
+        view.headset_controls = (Some(10), Some(true));
         view.update_simulated_playback();
         view
     }
@@ -317,8 +391,8 @@ impl Preview {
                 let x = -travel * t;
                 scene = scene.child(
                     group(1. - t)
-                        .child(layer("shadow.png", 0.71 + x, 0.92, 0.64, 0.22))
-                        .child(product("headset", 0.68 + x, 0.45, 0.58)),
+                        .child(layer("shadow.png", 0.71 + x, 0.86, 0.64, 0.22))
+                        .child(product("headset", 0.68 + x, 0.41, 0.58)),
                 );
             }
             if t > 0. {
@@ -375,16 +449,30 @@ impl Preview {
             )
             .child(
                 action_row()
-                    .id("wireless-status")
-                    .role(gpui::Role::Status)
-                    .aria_label(wireless)
-                    .mt_5()
-                    .text_size(px(unit * 2.))
+                    .mt_4()
+                    .flex_wrap()
                     .child(
-                        icon(wireless_icon(link), (unit * 3.4).clamp(22., 40.))
-                            .text_color(rgb(SAGE)),
+                        action_row()
+                            .id("wireless-status")
+                            .role(gpui::Role::Status)
+                            .aria_label(wireless)
+                            .flex_none()
+                            .gap_1()
+                            .px_2p5()
+                            .py_1p5()
+                            .rounded_full()
+                            .bg(rgb(DEEP))
+                            .text_size(px(13.))
+                            .child(icon(wireless_icon(link), 15.).text_color(rgb(SAGE)))
+                            .child(match link {
+                                ConnectionState::Connected => "Connected",
+                                ConnectionState::Disconnected => "Disconnected",
+                                ConnectionState::Unknown => "Link unknown",
+                            }),
                     )
-                    .child(wireless),
+                    .when(link == ConnectionState::Connected, |row| {
+                        row.child(self.headset_mic_status())
+                    }),
             );
         let label = |i: usize| {
             let id = &p.defaults[i];
@@ -457,7 +545,14 @@ impl Preview {
             .flex()
             .flex_col()
             .flex_1()
-            .child(scene.child(info))
+            .child(scene.child(info).when(
+                link == ConnectionState::Connected && dest == Destination::Headset,
+                |scene| {
+                    scene.child(Self::balance_meter(
+                        self.headset_controls.0.filter(|step| *step <= 20),
+                    ))
+                },
+            ))
             .child(footer)
     }
 }
