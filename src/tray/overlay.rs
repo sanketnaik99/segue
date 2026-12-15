@@ -14,6 +14,13 @@ use std::time::{Duration, Instant};
 pub(super) struct Overlay {
     view: Entity<Preview>,
     display: DisplayId,
+    content: Content,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Content {
+    BalanceAndMic,
+    MutedMic,
 }
 
 #[derive(Default)]
@@ -29,17 +36,22 @@ impl Pulse {
         connected: bool,
         available: bool,
         now: Instant,
-    ) -> bool {
+    ) -> Option<Content> {
         let previous = std::mem::replace(
             &mut self.previous,
             if connected { controls } else { (None, None) },
         );
         if !available {
             self.until = None;
+            return None;
         } else if changed(previous.0, controls.0) || changed(previous.1, controls.1) {
             self.until = Some(now + Duration::from_secs(2));
         }
-        self.until.is_some_and(|until| now < until)
+        if self.until.is_some_and(|until| now < until) {
+            Some(Content::BalanceAndMic)
+        } else {
+            (controls.1 == Some(true)).then_some(Content::MutedMic)
+        }
     }
 }
 
@@ -76,7 +88,8 @@ pub(super) fn sync(
                     .update(cx, |_, window, _| is_minimized(window))
                     .unwrap_or(false)
             });
-    let visible = pulse.update(controls, connected, available, Instant::now());
+    let content = pulse.update(controls, connected, available, Instant::now());
+    let visible = content.is_some();
     let primary = visible.then(|| cx.primary_display()).flatten();
     let display = visible
         .then(|| foreground_display().and_then(|id| cx.find_display(DisplayId::new(id))))
@@ -84,18 +97,24 @@ pub(super) fn sync(
         .or_else(|| primary.clone());
     if let Some(handle) = windows.into_iter().find_map(|w| w.downcast::<Overlay>()) {
         let _ = handle.update(cx, |overlay, window, _| {
-            if display
-                .as_ref()
-                .is_none_or(|display| display.id() != overlay.display)
+            if content != Some(overlay.content)
+                || display
+                    .as_ref()
+                    .is_none_or(|display| display.id() != overlay.display)
             {
                 window.remove_window();
             }
         });
         return None;
     }
+    let content = content?;
     let display = display?;
     let area = display.visible_bounds();
-    let dimensions = size(px(248.), px(38.));
+    let width = match content {
+        Content::BalanceAndMic => 248.,
+        Content::MutedMic => 44.,
+    };
+    let dimensions = size(px(width), px(38.));
     let gap = px(12.);
     let bounds = Bounds::new(
         point(
@@ -129,6 +148,7 @@ pub(super) fn sync(
                 Overlay {
                     view,
                     display: display_id,
+                    content,
                 }
             })
         },
@@ -140,15 +160,44 @@ fn overlay_pulse_expires_and_only_restarts_on_control_changes() {
     let mut pulse = Pulse::default();
     let start = Instant::now();
     let after = |seconds| start + Duration::from_secs(seconds);
-    assert!(!pulse.update((Some(10), Some(false)), true, true, start));
-    assert!(pulse.update((Some(9), Some(false)), true, true, after(1)));
-    assert!(pulse.update((Some(9), Some(true)), true, true, after(2)));
-    assert!(pulse.update((Some(9), Some(true)), true, true, after(3)));
-    assert!(!pulse.update((Some(9), Some(true)), true, true, after(4)));
-    assert!(!pulse.update((Some(9), Some(false)), true, false, after(5)));
-    assert!(!pulse.update((Some(9), Some(false)), true, true, after(6)));
-    assert!(!pulse.update((None, None), false, false, after(7)));
-    assert!(!pulse.update((Some(10), Some(true)), true, true, after(8)));
+    use Content::{BalanceAndMic, MutedMic};
+    assert_eq!(
+        pulse.update((Some(10), Some(false)), true, true, start),
+        None
+    );
+    assert_eq!(
+        pulse.update((Some(9), Some(false)), true, true, after(1)),
+        Some(BalanceAndMic)
+    );
+    assert_eq!(
+        pulse.update((Some(9), Some(true)), true, true, after(2)),
+        Some(BalanceAndMic)
+    );
+    assert_eq!(
+        pulse.update((Some(9), Some(true)), true, true, after(4)),
+        Some(MutedMic)
+    );
+    assert_eq!(
+        pulse.update((Some(9), Some(true)), true, false, after(5)),
+        None
+    );
+    assert_eq!(
+        pulse.update((Some(9), Some(true)), true, true, after(6)),
+        Some(MutedMic)
+    );
+    assert_eq!(
+        pulse.update((Some(9), Some(false)), true, true, after(7)),
+        Some(BalanceAndMic)
+    );
+    assert_eq!(
+        pulse.update((Some(9), Some(false)), true, true, after(9)),
+        None
+    );
+    assert_eq!(pulse.update((None, None), false, false, after(10)), None);
+    assert_eq!(
+        pulse.update((Some(10), Some(true)), true, true, after(11)),
+        Some(MutedMic)
+    );
 }
 
 #[test]
@@ -190,16 +239,21 @@ impl Render for Overlay {
             .border_1()
             .border_color(rgb(SAGE).alpha(0.35))
             .bg(rgb(DEEP).alpha(0.48))
-            .child(
-                balance_status(balance)
-                    .flex()
-                    .flex_1()
-                    .items_center()
-                    .gap_2()
-                    .child(icon(GAME, 16.))
-                    .child(balance_blocks(balance, px(2.)))
-                    .child(icon(CHAT, 16.)),
-            )
+            .when(self.content == Content::MutedMic, |row| {
+                row.justify_center().px_0()
+            })
+            .when(self.content == Content::BalanceAndMic, |row| {
+                row.child(
+                    balance_status(balance)
+                        .flex()
+                        .flex_1()
+                        .items_center()
+                        .gap_2()
+                        .child(icon(GAME, 16.))
+                        .child(balance_blocks(balance, px(2.)))
+                        .child(icon(CHAT, 16.)),
+                )
+            })
             .child(
                 div()
                     .id("overlay-mic")

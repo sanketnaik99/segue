@@ -447,7 +447,7 @@ impl Preview {
                     ),
             )
             .child(div().child(
-                "Briefly shows balance or mute changes while Segue is minimized or in the tray.",
+                "Briefly shows balance changes and keeps the mute badge visible while the mic is muted.",
             ))
             .children(self.overlay_error.clone());
         let (status, release_url) = match &self.update_check {

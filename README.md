@@ -39,7 +39,7 @@ Use **Settings → Preferences → Check for updates** to see if a newer Windows
 
 ## Troubleshooting and exit
 
-- Turn on **Settings → Preferences → Game/Chat overlay** to show headset balance and mic status for two seconds after a change while Segue is minimized or in the tray. The overlay appears in the bottom-right corner of the foreground app’s display and lets mouse input pass through. It uses a topmost Windows window for desktop apps and windowed or borderless games. Exclusive fullscreen can cover it.
+- Turn on **Settings → Preferences → Game/Chat overlay** while using Segue minimized or in the tray. The full overlay appears for two seconds after a balance or mute change, and the mic badge stays visible while muted. The overlay appears in the bottom-right corner of the foreground app’s display and lets mouse input pass through. It uses a topmost Windows window for desktop apps and windowed or borderless games. Exclusive fullscreen can cover it.
 
 - If switching pauses, choose **Check outputs**. Reconnect the receiver or the missing playback device, then refresh or reselect an unavailable output.
 - If an app plays through a different device, check its audio settings for an explicit output and use **Output details** in Segue to compare the Windows defaults.
