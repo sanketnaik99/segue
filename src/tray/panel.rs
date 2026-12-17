@@ -4,8 +4,7 @@ use gpui::{FontWeight, Pixels, Point, Size};
 
 use super::*;
 use gpui::{
-    Bounds, Context, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, rgb,
-    size,
+    Bounds, Context, Window, WindowBounds, WindowOptions, div, img, point, prelude::*, px, size,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -204,7 +203,7 @@ impl Render for Panel {
                             .pl_4()
                             .pr_3()
                             .pt_2()
-                            .child(img(raster("mark", 30., window)).size(px(30.)))
+                            .child(logo(30., window))
                             .child(
                                 div()
                                     .flex_1()

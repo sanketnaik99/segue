@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{Animation, AnimationExt, Div, img, rgb};
+use gpui::{Animation, AnimationExt, Div, img};
 use std::time::Duration;
 
 fn reveal(
@@ -422,10 +422,39 @@ impl Preview {
     }
 
     fn preferences(&self, cx: &mut Context<Self>) -> Div {
-        let page = div().child(heading(
-            "Preferences",
-            "Manage how Segue runs in the background.",
-        ));
+        let page = div()
+            .child(heading(
+                "Preferences",
+                "Manage how Segue runs in the background.",
+            ))
+            .child(div().text_lg().child("Theme"))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .mt_2()
+                    .mb_4()
+                    .children(Theme::ALL.map(|theme| {
+                        let selected = Theme::active() == theme;
+                        styled_button(
+                            theme.id(),
+                            theme.label(),
+                            if selected {
+                                ButtonStyle::Selected
+                            } else {
+                                ButtonStyle::Secondary
+                            },
+                        )
+                        .aria_toggled(if selected {
+                            gpui::Toggled::True
+                        } else {
+                            gpui::Toggled::False
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_theme(theme, cx)))
+                    })),
+            )
+            .children(self.theme_error.clone());
         #[cfg(windows)]
         let page = page
             .child(

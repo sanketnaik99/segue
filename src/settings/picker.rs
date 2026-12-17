@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{FocusHandle, ScrollHandle, rgba};
+use gpui::{FocusHandle, ScrollHandle};
 
 // Hold a stable list while open. Refresh dismisses it before replacing the snapshot.
 pub struct Picker {
@@ -234,7 +234,7 @@ impl Picker {
                     .absolute()
                     .inset_0()
                     .occlude()
-                    .bg(rgba(0x07171199))
+                    .bg(rgb(SCRIM).alpha(0.60))
                     .on_click(cx.listener(|this, _, window, cx| this.close_picker(window, cx))),
             )
             .child(reveal(

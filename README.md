@@ -37,6 +37,20 @@ These screenshots come from Segue running on Windows in preview mode with simula
 
 Use **Settings → Preferences → Check for updates** to see if a newer Windows release is available. See [Updating Segue](docs/usage.md#updating-segue) for replacement steps.
 
+## Themes
+
+In Segue v0.4.2 or later, open **Settings → Preferences → Theme** and choose from these themes:
+
+- Segue (default)
+- Deep Sea
+- Midnight Purple
+- Monochrome Beach
+- Slate & Teal
+- Chocolate Stack
+- Woodland Camp
+
+Segue saves your selection and applies it to Studio, Settings, the tray panel, and the Game/Chat overlay. The logo in the title bar and tray panel and the Windows notification-area icon follow the selected theme.
+
 ## Troubleshooting and exit
 
 - Turn on **Settings → Preferences → Game/Chat overlay** while using Segue minimized or in the tray. The full overlay appears for two seconds after a balance or mute change, and the mic badge stays visible while muted. The overlay appears in the bottom-right corner of the foreground app’s display and lets mouse input pass through. It uses a topmost Windows window for desktop apps and windowed or borderless games. Exclusive fullscreen can cover it.

@@ -1,9 +1,11 @@
 use super::*;
 pub(crate) mod controls;
 pub(crate) mod style;
+mod theme;
 use controls::*;
-use gpui::{ObjectFit, StyledImage, img, relative, rgb};
+use gpui::{ObjectFit, StyledImage, img, relative};
 use std::borrow::Cow;
+pub(crate) use theme::Theme;
 
 pub(crate) fn balance_status(balance: Option<u8>) -> gpui::Stateful<gpui::Div> {
     let label = match balance {
@@ -40,7 +42,7 @@ pub fn title_bar(window: &Window, actions: gpui::Div) -> gpui::Div {
         .h_full()
         .pl_4()
         .gap_2()
-        .child(img(raster("mark", 36., window)).size(px(36.)))
+        .child(logo(36., window))
         .child(
             div()
                 .text_2xl()
@@ -124,12 +126,31 @@ pub fn raster(name: &str, points: f32, window: &Window) -> &'static str {
     closest(name, points * window.scale_factor())
 }
 
+fn logo_path(theme: Theme, pixels: f32) -> String {
+    let size = [32, 36, 45, 54, 72]
+        .into_iter()
+        .min_by(|a, b| ((*a as f32 - pixels).abs()).total_cmp(&(*b as f32 - pixels).abs()))
+        .unwrap();
+    format!("{}-mark-{size}.png", theme.id())
+}
+
+pub(crate) fn logo(points: f32, window: &Window) -> impl IntoElement {
+    img(gpui::SharedString::from(logo_path(
+        Theme::active(),
+        points * window.scale_factor(),
+    )))
+    .size(px(points))
+}
+
+#[cfg(windows)]
+pub(crate) fn tray_logo(theme: Theme) -> &'static [u8] {
+    let path = format!("{}-mark.rgba", theme.id());
+    MARKS.iter().find(|(key, _)| *key == path).unwrap().1
+}
+
 pub struct Assets;
+const MARKS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/marks.rs"));
 const FILES: &[(&str, &[u8])] = &[
-    variant!("mark-36.png"),
-    variant!("mark-45.png"),
-    variant!("mark-54.png"),
-    variant!("mark-72.png"),
     variant!("headset-144.png"),
     variant!("headset-216.png"),
     variant!("headset-288.png"),
@@ -152,18 +173,32 @@ const FILES: &[(&str, &[u8])] = &[
         include_bytes!("../assets/studio/backdrop.png"),
     ),
     ("glow.png", include_bytes!("../assets/studio/glow.png")),
+    variant!("deep-sea-studio.png"),
+    variant!("deep-sea-glow.png"),
+    variant!("midnight-purple-studio.png"),
+    variant!("midnight-purple-glow.png"),
+    variant!("monochrome-beach-studio.png"),
+    variant!("monochrome-beach-glow.png"),
+    variant!("slate-teal-studio.png"),
+    variant!("slate-teal-glow.png"),
+    variant!("chocolate-stack-studio.png"),
+    variant!("chocolate-stack-glow.png"),
+    variant!("woodland-camp-studio.png"),
+    variant!("woodland-camp-glow.png"),
     ("shadow.png", include_bytes!("../assets/studio/shadow.png")),
 ];
 impl gpui::AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         Ok(FILES
             .iter()
+            .chain(MARKS)
             .find(|(key, _)| *key == path)
             .map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
     fn list(&self, path: &str) -> gpui::Result<Vec<gpui::SharedString>> {
         Ok(FILES
             .iter()
+            .chain(MARKS)
             .filter(|(key, _)| key.starts_with(path))
             .map(|(key, _)| (*key).into())
             .collect())
@@ -203,6 +238,21 @@ pub(super) fn destination(p: &Playback, selected: &Selection) -> Destination {
 
 // Coordinates are fractions of the Studio area, measured from the layer center.
 pub(crate) fn layer(name: &'static str, x: f32, y: f32, w: f32, h: f32) -> impl IntoElement {
+    let name = match (Theme::active(), name) {
+        (Theme::DeepSea, "studio.png") => "deep-sea-studio.png",
+        (Theme::DeepSea, "glow.png") => "deep-sea-glow.png",
+        (Theme::MidnightPurple, "studio.png") => "midnight-purple-studio.png",
+        (Theme::MidnightPurple, "glow.png") => "midnight-purple-glow.png",
+        (Theme::MonochromeBeach, "studio.png") => "monochrome-beach-studio.png",
+        (Theme::MonochromeBeach, "glow.png") => "monochrome-beach-glow.png",
+        (Theme::SlateTeal, "studio.png") => "slate-teal-studio.png",
+        (Theme::SlateTeal, "glow.png") => "slate-teal-glow.png",
+        (Theme::ChocolateStack, "studio.png") => "chocolate-stack-studio.png",
+        (Theme::ChocolateStack, "glow.png") => "chocolate-stack-glow.png",
+        (Theme::WoodlandCamp, "studio.png") => "woodland-camp-studio.png",
+        (Theme::WoodlandCamp, "glow.png") => "woodland-camp-glow.png",
+        _ => name,
+    };
     img(name)
         .absolute()
         .left(relative(x - w / 2.))
@@ -627,8 +677,13 @@ mod tests {
 
     #[test]
     fn raster_sizes_follow_display_pixels() {
-        assert_eq!(closest("mark", 36.), "mark-36.png");
-        assert_eq!(closest("mark", 54.), "mark-54.png");
+        for theme in Theme::ALL {
+            for (pixels, size) in [(30., 32), (36., 36), (54., 54), (80., 72)] {
+                let path = logo_path(theme, pixels);
+                assert_eq!(path, format!("{}-mark-{size}.png", theme.id()));
+                assert!(MARKS.iter().any(|(key, _)| *key == path));
+            }
+        }
         assert_eq!(closest("headset", 144.), "headset-144.png");
         assert_eq!(closest("headset", 557.), "headset-544.png");
         assert_eq!(closest("speakers", 1037.), "speakers-1254.png");

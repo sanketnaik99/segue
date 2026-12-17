@@ -1,4 +1,4 @@
-use gpui::{Div, ElementId, Role, Stateful, Svg, div, prelude::*, px, rgb, svg};
+use gpui::{Div, ElementId, Role, Stateful, Svg, div, prelude::*, px, svg};
 
 pub(crate) const DEEP: u32 = 0x203c34;
 pub(crate) const PINE: u32 = 0x344e41;
@@ -187,4 +187,21 @@ pub(crate) fn device_option(
         // GPUI 0.3 has no disabled state for a list box option.
         row.role(Role::Label).text_color(rgb(SAGE))
     }
+}
+
+pub(crate) const SCRIM: u32 = 0x071711;
+
+pub(crate) fn rgb(color: u32) -> gpui::Rgba {
+    let index = match color {
+        DEEP => 0,
+        PINE => 1,
+        SAGE => 2,
+        DUST => 3,
+        HUNTER => 4,
+        FERN => 5,
+        HUNTER_HOVER => 6,
+        SCRIM => 7,
+        _ => return gpui::rgb(color),
+    };
+    gpui::rgb(super::Theme::active().colors()[index])
 }

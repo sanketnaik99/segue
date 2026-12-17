@@ -38,6 +38,18 @@ fn save(path: &Path, selected: &Selection) -> io::Result<()> {
     fs::write(path, serde_json::to_vec(selected)?)
 }
 
+fn theme_path() -> io::Result<PathBuf> {
+    Ok(settings_path()?.with_file_name("theme.txt"))
+}
+
+fn load_theme() -> io::Result<Theme> {
+    match fs::read_to_string(theme_path()?) {
+        Ok(value) => Ok(Theme::from_id(value.trim()).unwrap_or_default()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Theme::default()),
+        Err(e) => Err(e),
+    }
+}
+
 #[cfg(windows)]
 fn overlay_settings_path() -> io::Result<PathBuf> {
     Ok(settings_path()?.with_file_name("overlay.json"))
@@ -64,6 +76,7 @@ fn sample() -> Result<(Playback, ConnectionState), String> {
 
 #[derive(Default)]
 struct Preview {
+    theme_error: Option<String>,
     details: bool,
     panel: settings::Panel,
     picker: Option<settings::Picker>,
@@ -90,6 +103,23 @@ struct Preview {
     warning: Option<String>,
 }
 impl Preview {
+    fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
+        let save = || {
+            let path = theme_path()?;
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, theme.id())
+        };
+        match if self.simulated { Ok(()) } else { save() } {
+            Ok(()) => {
+                theme.apply();
+                self.theme_error = None;
+                cx.refresh_windows();
+            }
+            Err(e) => self.theme_error = Some(format!("Could not save theme. {e}")),
+        }
+        cx.notify();
+    }
+
     #[cfg(windows)]
     fn toggle_overlay(&mut self, cx: &mut Context<Self>) {
         let enabled = !self.overlay_enabled;
@@ -418,10 +448,14 @@ fn main() {
     }
     let setup_preview = std::env::args_os().any(|arg| arg == "--setup-preview");
     if setup_preview || std::env::args_os().any(|arg| arg == "--studio-preview") {
+        let theme = std::env::args()
+            .find_map(|arg| Theme::from_id(arg.strip_prefix("--theme=")?))
+            .unwrap_or_default();
         gpui_platform::application()
             .with_assets(Assets)
             .with_quit_mode(QuitMode::LastWindowClosed)
             .run(move |cx| {
+                theme.apply();
                 let view = cx.new(|_| {
                     if setup_preview {
                         Preview::setup_preview()
@@ -460,6 +494,10 @@ fn main() {
             };
             let view = cx.new(|cx| {
                 let mut preview = Preview::default();
+                match load_theme() {
+                    Ok(theme) => theme.apply(),
+                    Err(e) => preview.theme_error = Some(format!("Could not restore theme. {e}")),
+                }
                 match settings_path().and_then(|path| load(&path)) {
                     Ok(selected) => preview.selected = selected,
                     Err(e) => preview.warning = Some(format!("Could not restore selections. {e}")),

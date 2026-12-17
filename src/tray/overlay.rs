@@ -2,11 +2,11 @@ use super::{App, ConnectionState, Entity, Preview, panel};
 use crate::studio::{
     balance_blocks, balance_status,
     controls::{CHAT, GAME, MIC, MIC_MUTED},
-    style::{DEEP, DUST, MODE_PAUSED, SAGE, icon},
+    style::{DEEP, DUST, MODE_PAUSED, SAGE, icon, rgb},
 };
 use gpui::{
     Bounds, Context, DisplayId, Role, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
-    WindowOptions, div, point, prelude::*, px, rgb, size,
+    WindowOptions, div, point, prelude::*, px, size,
 };
 use headset_switcher::desktop::{foreground_display, is_minimized, position_overlay};
 use std::time::{Duration, Instant};

@@ -107,6 +107,9 @@ pub struct Tray {
 #[test]
 fn embedded_segue_icon_loads() {
     Icon::from_resource(1, Some((32, 32))).unwrap();
+    for theme in Theme::ALL {
+        Icon::from_rgba(tray_logo(theme).to_vec(), 32, 32).unwrap();
+    }
 }
 pub fn create() -> Result<Tray, Box<dyn std::error::Error>> {
     let menu = Menu::new();
@@ -137,6 +140,12 @@ pub fn create() -> Result<Tray, Box<dyn std::error::Error>> {
     })
 }
 impl Tray {
+    fn sync_logo(&self, theme: Theme) {
+        if let Ok(icon) = Icon::from_rgba(tray_logo(theme).to_vec(), 32, 32) {
+            let _ = self.icon.set_icon(Some(icon));
+        }
+    }
+
     fn sync(&self, status: Status, preview: bool) {
         let title = if preview { "Segue preview" } else { "Segue" };
         let line = format!("{} · {}", status.playback(), status.mode);
@@ -196,8 +205,15 @@ pub fn run(
         .flatten();
     let status = std::rc::Rc::new(std::cell::Cell::new(Status::read(view.read(cx))));
     tray.sync(status.get(), preview);
+    let mut theme = Theme::active();
+    tray.sync_logo(theme);
     let last = status.clone();
     let subscription = cx.observe(&view, move |view, cx| {
+        let active = Theme::active();
+        if active != theme {
+            theme = active;
+            tray.sync_logo(theme);
+        }
         let current = Status::read(view.read(cx));
         if last.replace(current) != current {
             tray.sync(current, preview);

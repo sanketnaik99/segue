@@ -104,6 +104,8 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 
 ## Future scope
 
+- [x] Add Deep Sea, Midnight Purple, Monochrome Beach, Slate & Teal, Chocolate Stack, and Woodland Camp in Preferences. Save the selected theme and apply it across Studio, settings, the tray panel, and the overlay. Keep the current Segue theme as the default.
+
 - [ ] Verify that Segue can read the BlackShark V3 Pro for Xbox headset's physical Game/Chat balance and microphone mute state over the 2.4 GHz connection. Check both controls across reconnects and distinguish headset mute from Windows or app mute. Use read-only observations.
 - [ ] Show an on-screen Game/Chat balance indicator when the physical control moves. Make the shift toward **Game** or **Chat** clear and show the center position if the headset reports it. Let the indicator fade after the adjustment.
 - [ ] Show a persistent **Mic muted** indicator while the headset reports that its microphone is muted, including when Segue's main window is closed to the tray. Clear it when the headset confirms unmute. If the headset disconnects or stops reporting its state, treat mute as unknown.
