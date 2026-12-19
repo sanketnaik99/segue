@@ -40,7 +40,9 @@ To update manually, quit Segue, replace the executable in the same folder, and r
 
 - When connected, Studio shows the physical Game/Chat balance and microphone mute state. Segue reads them at launch, on reconnect, and when you choose **Refresh devices**, and reflects physical changes as the receiver reports them.
 - Enable **Game/Chat overlay** in **Preferences** to see changes while Segue is minimized or in the tray. The full overlay appears for two seconds after a balance or mute change. The mic badge stays visible while the mic is muted. The overlay follows the foreground app’s display and lets mouse input pass through.
-- Choose **Classic**, **Compact**, **Split**, or **Numeric** from the **Overlay style** dropdown. Choose any screen corner, adjust the horizontal and vertical offsets, and set the background opacity. **Preview overlay** shows the selected style for eight seconds on the display with Preferences, even with the overlay off or the headset disconnected. **Reset overlay appearance** restores Classic, the bottom-right corner, 12 px offsets, and 48% background opacity.
+- Choose **Classic**, **Compact**, **Split**, or **Numeric** from the **Overlay style** dropdown. Numeric shows where the dial sits as complementary Game and Chat percentages.
+- Pick a screen corner and type the horizontal and vertical offsets in pixels or the background opacity as a percentage from 20% to 100%. Press Enter, press Tab, or click outside the field to apply the value. Use the − and + buttons for single-step changes or Shift-click to change a value by 10.
+- **Preview overlay** shows the selected style for eight seconds on the display with Preferences, even with the overlay off or the headset disconnected. You can change the style, position, and opacity while it’s visible. **Reset overlay appearance** restores Classic, the bottom-right corner, 12 px offsets, and 48% background opacity.
 
 ## Themes and accessibility
 
@@ -50,7 +52,7 @@ Segue supports keyboard navigation and follows the Windows animation preference.
 
 | Theme dropdown | Overlay preferences |
 | --- | --- |
-| ![Preferences with the Theme dropdown open and all seven themes listed](docs/screenshots/theme-dropdown.jpg) | ![Overlay preferences showing corner selection, offset and opacity controls, and the Preview overlay button](docs/screenshots/overlay-preferences.jpg) |
+| ![Preferences with the Theme dropdown open and all seven themes listed](docs/screenshots/theme-dropdown.jpg) | ![Overlay preferences showing the style dropdown, corner selection, editable offset and opacity fields, and the Preview overlay button](docs/screenshots/overlay-preferences.jpg) |
 
 Screenshots were captured from Segue on Windows using simulated devices.
 
