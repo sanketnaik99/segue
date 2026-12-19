@@ -76,10 +76,36 @@ impl OverlayCorner {
 }
 
 #[cfg(windows)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum OverlayStyle {
+    #[default]
+    Classic,
+    Compact,
+    Split,
+    Numeric,
+}
+
+#[cfg(windows)]
+impl OverlayStyle {
+    const ALL: [Self; 4] = [Self::Classic, Self::Compact, Self::Split, Self::Numeric];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Classic => "Classic",
+            Self::Compact => "Compact",
+            Self::Split => "Split",
+            Self::Numeric => "Numeric",
+        }
+    }
+}
+
+#[cfg(windows)]
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 struct OverlaySettings {
     enabled: bool,
+    style: OverlayStyle,
     corner: OverlayCorner,
     offsets: [u16; 2],
     opacity: u16,
@@ -90,6 +116,7 @@ impl Default for OverlaySettings {
     fn default() -> Self {
         Self {
             enabled: false,
+            style: OverlayStyle::default(),
             corner: OverlayCorner::default(),
             offsets: [12, 12],
             opacity: 48,
@@ -102,6 +129,14 @@ impl OverlaySettings {
     const MAX_OFFSET: u16 = 4096;
     const MIN_OPACITY: u16 = 20;
     const MAX_OPACITY: u16 = 100;
+
+    fn adjustment(&mut self, index: usize) -> (&mut u16, std::ops::RangeInclusive<u16>) {
+        if index < 2 {
+            (&mut self.offsets[index], 0..=Self::MAX_OFFSET)
+        } else {
+            (&mut self.opacity, Self::MIN_OPACITY..=Self::MAX_OPACITY)
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -153,6 +188,14 @@ struct Preview {
     theme_error: Option<String>,
     theme_dropdown_open: bool,
     theme_focus: Option<gpui::FocusHandle>,
+    #[cfg(windows)]
+    overlay_style_open: bool,
+    #[cfg(windows)]
+    overlay_style_focus: Option<gpui::FocusHandle>,
+    #[cfg(windows)]
+    overlay_adjustment_focus: Option<[gpui::FocusHandle; 3]>,
+    #[cfg(windows)]
+    overlay_adjustment_edit: Option<(usize, String)>,
     details: bool,
     panel: settings::Panel,
     picker: Option<settings::Picker>,
@@ -421,6 +464,12 @@ impl Render for Preview {
             .get_or_insert_with(|| std::array::from_fn(|_| cx.focus_handle().tab_stop(true)));
         self.theme_focus
             .get_or_insert_with(|| cx.focus_handle().tab_stop(true));
+        #[cfg(windows)]
+        self.overlay_style_focus
+            .get_or_insert_with(|| cx.focus_handle().tab_stop(true));
+        #[cfg(windows)]
+        self.overlay_adjustment_focus
+            .get_or_insert_with(|| std::array::from_fn(|_| cx.focus_handle().tab_stop(true)));
         let data = self.snapshot.as_ref().and_then(|r| r.as_ref().ok());
         let setup = self.selected.iter().any(Option::is_none);
         let details = self.details || setup || data.is_none();
@@ -624,13 +673,24 @@ fn overlay_settings_accept_legacy_flags_and_round_trip_appearance() {
                 ..defaults
             }
     );
-    let saved = OverlaySettings {
-        enabled: true,
-        corner: OverlayCorner::TopLeft,
-        offsets: [27, 63],
-        opacity: 72,
-    };
-    assert!(parse_overlay(&serde_json::to_vec(&saved).unwrap()).unwrap() == saved);
+    assert!(
+        parse_overlay(br#"{"enabled":true,"opacity":72}"#).unwrap()
+            == OverlaySettings {
+                enabled: true,
+                opacity: 72,
+                ..defaults
+            }
+    );
+    for style in OverlayStyle::ALL {
+        let saved = OverlaySettings {
+            enabled: true,
+            style,
+            corner: OverlayCorner::TopLeft,
+            offsets: [27, 63],
+            opacity: 72,
+        };
+        assert!(parse_overlay(&serde_json::to_vec(&saved).unwrap()).unwrap() == saved);
+    }
 }
 
 #[test]

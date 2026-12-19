@@ -1,10 +1,10 @@
 use super::{App, ConnectionState, Entity, Preview, panel};
-use crate::OverlaySettings;
 use crate::studio::{
     balance_blocks, balance_status,
     controls::{CHAT, GAME, MIC, MIC_MUTED},
     style::{DEEP, DUST, MODE_PAUSED, SAGE, icon, rgb},
 };
+use crate::{OverlaySettings, OverlayStyle};
 use gpui::{
     Bounds, Context, DisplayId, Role, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
     WindowOptions, div, point, prelude::*, px, size,
@@ -16,6 +16,7 @@ pub(super) struct Overlay {
     view: Entity<Preview>,
     display: DisplayId,
     content: Content,
+    style: OverlayStyle,
     placement: (crate::OverlayCorner, [u16; 2]),
 }
 
@@ -128,6 +129,7 @@ pub(super) fn sync(
         let _ = handle.update(cx, |overlay, window, _| {
             if content != Some(overlay.content)
                 || placement != overlay.placement
+                || (overlay.content != Content::MutedMic && settings.style != overlay.style)
                 || display
                     .as_ref()
                     .is_none_or(|display| display.id() != overlay.display)
@@ -140,11 +142,14 @@ pub(super) fn sync(
     let content = content?;
     let display = display?;
     let area = display.visible_bounds();
-    let width = match content {
-        Content::BalanceAndMic | Content::Preview => 248.,
-        Content::MutedMic => 44.,
+    let (width, height) = match (content, settings.style) {
+        (Content::MutedMic, _) => (44., 38.),
+        (_, OverlayStyle::Classic) => (248., 38.),
+        (_, OverlayStyle::Compact) => (180., 32.),
+        (_, OverlayStyle::Split) => (198., 38.),
+        (_, OverlayStyle::Numeric) => (184., 48.),
     };
-    let dimensions = size(px(width), px(38.));
+    let dimensions = size(px(width), px(height));
     let far_edges = settings.corner.far_edges();
     let [x, y] = settings.offsets.map(|offset| px(f32::from(offset)));
     let axis = |start: gpui::Pixels, end: gpui::Pixels, extent, far, gap| {
@@ -196,6 +201,7 @@ pub(super) fn sync(
                     view,
                     display: display_id,
                     content,
+                    style: settings.style,
                     placement,
                 }
             })
@@ -277,78 +283,120 @@ impl Render for Overlay {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.view.read(cx);
         let (balance, muted) = if self.content == Content::Preview {
-            (Some(13), Some(true))
+            (Some(7), Some(true))
         } else {
             state.headset_controls
         };
         let opacity = f32::from(state.overlay.opacity) / f32::from(OverlaySettings::MAX_OPACITY);
         let translucent = state.overlay.opacity < OverlaySettings::default().opacity;
         let amber = rgb(MODE_PAUSED);
-        div()
-            .size_full()
+        let panel = |panel: gpui::Div| {
+            panel
+                .rounded_lg()
+                .border_1()
+                .border_color(rgb(SAGE).alpha(0.35))
+                .bg(rgb(DEEP).alpha(opacity))
+        };
+        let mic = div()
+            .id("overlay-mic")
+            .role(Role::Status)
+            .aria_label(match muted {
+                Some(true) => "Mic muted",
+                Some(false) => "Mic on",
+                None => "Mic status unknown",
+            })
+            .flex_none()
+            .size(px(26.))
+            .rounded_md()
             .flex()
             .items_center()
-            .gap_2()
-            .px_2()
-            .rounded_lg()
-            .border_1()
-            .border_color(rgb(SAGE).alpha(0.35))
-            .bg(rgb(DEEP).alpha(opacity))
-            .when(self.content == Content::MutedMic, |row| {
-                row.justify_center().px_0()
-            })
-            .when(self.content != Content::MutedMic, |row| {
-                row.child(
-                    balance_status(balance)
-                        .flex()
-                        .flex_1()
-                        .items_center()
-                        .gap_2()
-                        .when(translucent, |meter| {
-                            meter.rounded_md().px_1().py_1().bg(rgb(DEEP).alpha(0.85))
-                        })
-                        .child(icon(GAME, 16.))
-                        .child(balance_blocks(balance, px(2.)))
-                        .child(icon(CHAT, 16.)),
-                )
+            .justify_center()
+            .when(translucent || muted == Some(true), |chip| {
+                let backdrop = if translucent {
+                    let dark = rgb(DEEP).alpha(0.85);
+                    if muted == Some(true) {
+                        dark.blend(amber.alpha(0.23))
+                    } else {
+                        dark
+                    }
+                } else {
+                    amber.alpha(0.23)
+                };
+                chip.bg(backdrop)
             })
             .child(
-                div()
-                    .id("overlay-mic")
-                    .role(Role::Status)
-                    .aria_label(match muted {
-                        Some(true) => "Mic muted",
-                        Some(false) => "Mic on",
-                        None => "Mic status unknown",
+                icon(if muted == Some(true) { MIC_MUTED } else { MIC }, 16.)
+                    .text_color(if muted == Some(true) {
+                        amber
+                    } else {
+                        rgb(DUST)
                     })
-                    .flex_none()
-                    .size(px(26.))
-                    .rounded_md()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(translucent || muted == Some(true), |chip| {
-                        let backdrop = if translucent {
-                            let dark = rgb(DEEP).alpha(0.85);
-                            if muted == Some(true) {
-                                dark.blend(amber.alpha(0.23))
-                            } else {
-                                dark
-                            }
-                        } else {
-                            amber.alpha(0.23)
-                        };
-                        chip.bg(backdrop)
-                    })
-                    .child(
-                        icon(if muted == Some(true) { MIC_MUTED } else { MIC }, 16.)
-                            .text_color(if muted == Some(true) {
-                                amber
-                            } else {
-                                rgb(DUST)
-                            })
-                            .opacity(if muted.is_none() { 0.35 } else { 1. }),
-                    ),
-            )
+                    .opacity(if muted.is_none() { 0.35 } else { 1. }),
+            );
+        let row = div().size_full().flex().items_center().gap_2();
+        if self.content == Content::MutedMic {
+            return panel(row.justify_center()).child(mic);
+        }
+
+        let meter = balance_status(balance)
+            .flex()
+            .flex_1()
+            .items_center()
+            .gap_2()
+            .when(translucent, |meter| {
+                meter.rounded_md().px_1().py_1().bg(rgb(DEEP).alpha(0.85))
+            });
+        let meter = match self.style {
+            OverlayStyle::Classic => meter
+                .child(icon(GAME, 16.))
+                .child(balance_blocks(balance, px(2.)))
+                .child(icon(CHAT, 16.)),
+            OverlayStyle::Compact | OverlayStyle::Split => meter
+                .justify_center()
+                .child(icon(GAME, 14.))
+                .child(
+                    div()
+                        .relative()
+                        .w(px(72.))
+                        .h(px(4.))
+                        .rounded_md()
+                        .bg(rgb(DUST).alpha(0.25))
+                        .children(balance.map(|step| {
+                            div()
+                                .absolute()
+                                .left(px(f32::from(step.min(20)) * 3.4))
+                                .top(px(-1.))
+                                .w(px(4.))
+                                .h(px(6.))
+                                .rounded_sm()
+                                .bg(rgb(SAGE))
+                        })),
+                )
+                .child(icon(CHAT, 14.)),
+            OverlayStyle::Numeric => {
+                // Each dial step is 5% of its range, increasing toward Chat.
+                let chat = balance.map(|step| step.min(20) * 5);
+                let game = chat.map(|value| 100 - value);
+                meter
+                    .justify_around()
+                    .children([("Game", game), ("Chat", chat)].map(|(label, value)| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .text_color(rgb(DUST))
+                            .child(div().text_base().child(
+                                value.map_or_else(|| "—".into(), |value| format!("{value}%")),
+                            ))
+                            .child(div().text_xs().child(label))
+                    }))
+            }
+        };
+        if self.style == OverlayStyle::Split {
+            row.child(panel(div().h_full().flex().flex_1().items_center().px_2()).child(meter))
+                .child(panel(div().h_full().flex().items_center().px_2()).child(mic))
+        } else {
+            panel(row.px_2()).child(meter).child(mic)
+        }
     }
 }

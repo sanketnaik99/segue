@@ -30,11 +30,13 @@ Windows starts the exact executable you registered. If you move the app or switc
 
 ## Game/Chat overlay
 
-In **Settings → Preferences**, choose a screen corner and adjust the horizontal and vertical offsets from that corner. The offsets use logical pixels and the overlay stays within the active display's work area. Click an adjustment button while holding Shift to change the value by 10.
+In **Settings → Preferences**, choose a screen corner and adjust the horizontal and vertical offsets from that corner. Type a value between the − and + buttons, then press Enter or move to another control to apply it. The offsets use logical pixels and the overlay stays within the active display's work area. Click an adjustment button while holding Shift to change the value by 10.
 
-**Background opacity** adjusts the panel behind the meter and microphone icon. **Reset overlay appearance** restores the bottom-right corner, 12 px offsets, and 48% opacity.
+Choose **Classic**, **Compact**, **Split**, or **Numeric** from the **Overlay style** dropdown. Numeric displays the dial position as complementary Game and Chat percentages.
 
-Choose **Preview overlay** to show sample balance and mic indicators for eight seconds on the display containing Preferences. You can adjust the position and opacity while it is visible. The preview works while the Game/Chat overlay is off and without a connected headset.
+**Background opacity** adjusts the panel behind the meter and microphone icon. Type a percentage between the − and + buttons, or use the buttons to adjust it within 20–100%. **Reset overlay appearance** restores Classic, the bottom-right corner, 12 px offsets, and 48% opacity.
+
+Choose **Preview overlay** to show sample balance and mic indicators for eight seconds on the display containing Preferences. You can change the style, position, and opacity while it is visible. The preview works while the Game/Chat overlay is off and without a connected headset.
 
 ## Updating Segue
 

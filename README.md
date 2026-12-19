@@ -40,7 +40,7 @@ To update manually, quit Segue, replace the executable in the same folder, and r
 
 - When connected, Studio shows the physical Game/Chat balance and microphone mute state. Segue reads them at launch, on reconnect, and when you choose **Refresh devices**, and reflects physical changes as the receiver reports them.
 - Enable **Game/Chat overlay** in **Preferences** to see changes while Segue is minimized or in the tray. The full overlay appears for two seconds after a balance or mute change. The mic badge stays visible while the mic is muted. The overlay follows the foreground app’s display and lets mouse input pass through.
-- Choose any screen corner, adjust the horizontal and vertical offsets, and set the background opacity. **Preview overlay** shows sample indicators for eight seconds on the display with Preferences, even with the overlay off or the headset disconnected. **Reset overlay appearance** restores the bottom-right corner, 12 px offsets, and 48% background opacity.
+- Choose **Classic**, **Compact**, **Split**, or **Numeric** from the **Overlay style** dropdown. Choose any screen corner, adjust the horizontal and vertical offsets, and set the background opacity. **Preview overlay** shows the selected style for eight seconds on the display with Preferences, even with the overlay off or the headset disconnected. **Reset overlay appearance** restores Classic, the bottom-right corner, 12 px offsets, and 48% background opacity.
 
 ## Themes and accessibility
 

@@ -146,6 +146,8 @@ impl Preview {
         self.theme_dropdown_open = false;
         #[cfg(windows)]
         {
+            self.overlay_style_open = false;
+            self.overlay_adjustment_edit = None;
             self.overlay_preview_until = None;
         }
     }
@@ -410,6 +412,189 @@ impl Preview {
     }
 
     #[cfg(windows)]
+    fn overlay_style_dropdown(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        let active = self.overlay.style;
+        let expanded = self.overlay_style_open;
+        div()
+            .id("overlay-style-dropdown")
+            .max_w(px(360.))
+            .child(
+                device_field("overlay-style-trigger", expanded)
+                    .track_focus(self.overlay_style_focus.as_ref().unwrap())
+                    .aria_label(format!("Overlay style, {}", active.label()))
+                    .aria_expanded(expanded)
+                    .child(div().flex_1().child(active.label()))
+                    .child(if expanded { "▴" } else { "▾" })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.overlay_style_open = !this.overlay_style_open;
+                        cx.notify();
+                    })),
+            )
+            .when(expanded, |dropdown| {
+                dropdown
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.overlay_style_open = false;
+                        cx.notify();
+                    }))
+                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            this.overlay_style_open = false;
+                            window.focus(this.overlay_style_focus.as_ref().unwrap(), cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
+                    .child(
+                        div()
+                            .id("overlay-style-options")
+                            .role(gpui::Role::ListBox)
+                            .aria_label("Overlay styles")
+                            .mt_1()
+                            .p_1()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(rgb(FERN))
+                            .bg(rgb(DEEP))
+                            .children(OverlayStyle::ALL.map(|style| {
+                                device_option(style.label(), style == active, true)
+                                    .aria_label(style.label())
+                                    .tab_index(0)
+                                    .child(style.label())
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.overlay_style_open = false;
+                                        window
+                                            .focus(this.overlay_style_focus.as_ref().unwrap(), cx);
+                                        this.set_overlay(
+                                            OverlaySettings {
+                                                style,
+                                                ..this.overlay
+                                            },
+                                            cx,
+                                        );
+                                    }))
+                            })),
+                    )
+            })
+    }
+
+    #[cfg(windows)]
+    fn commit_overlay_adjustment(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.overlay_adjustment_edit.as_ref().map(|edit| edit.0) != Some(index) {
+            return;
+        }
+        let (_, text) = self.overlay_adjustment_edit.take().unwrap();
+        if let Ok(value) = text.parse::<u32>() {
+            let mut settings = self.overlay;
+            let (field, range) = settings.adjustment(index);
+            *field = u16::try_from(value)
+                .unwrap_or(u16::MAX)
+                .clamp(*range.start(), *range.end());
+            if settings != self.overlay {
+                self.set_overlay(settings, cx);
+                return;
+            }
+        }
+        cx.notify();
+    }
+
+    #[cfg(windows)]
+    fn overlay_adjustment_field(
+        &self,
+        index: usize,
+        label: &'static str,
+        unit: &'static str,
+        saved_value: u16,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let focus = self.overlay_adjustment_focus.as_ref().unwrap()[index].clone();
+        let draft = self
+            .overlay_adjustment_edit
+            .as_ref()
+            .filter(|edit| edit.0 == index);
+        let value = draft.map_or_else(|| saved_value.to_string(), |edit| edit.1.clone());
+        let spoken_unit = if unit == "px" { "pixels" } else { "percent" };
+        interactive(control_frame(("overlay-adjustment", index)), DUST)
+            .role(gpui::Role::TextInput)
+            .aria_label(format!("{label}, {value} {spoken_unit}"))
+            .track_focus(&focus)
+            .cursor(gpui::CursorStyle::IBeam)
+            .min_w(px(78.))
+            .px_2()
+            .py_2()
+            .flex()
+            .justify_center()
+            .gap_1()
+            .bg(rgb(DEEP))
+            .when(draft.is_none(), |field| {
+                field.in_focus(|field| field.bg(rgb(HUNTER)))
+            })
+            .child(
+                div()
+                    .when(draft.is_some(), |value| {
+                        value.min_w(px(2.)).border_r_1().border_color(rgb(DUST))
+                    })
+                    .child(value),
+            )
+            .child(div().child(unit))
+            .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+                this.commit_overlay_adjustment(index, cx);
+            }))
+            .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
+                let key = &event.keystroke;
+                match key.key.as_str() {
+                    "enter" => this.commit_overlay_adjustment(index, cx),
+                    "tab" => {
+                        this.commit_overlay_adjustment(index, cx);
+                        return;
+                    }
+                    "escape" | "a" if key.key == "escape" || key.modifiers.control => {
+                        this.overlay_adjustment_edit = None;
+                        cx.notify();
+                    }
+                    "backspace" | "delete" => {
+                        let (_, draft) = this
+                            .overlay_adjustment_edit
+                            .get_or_insert_with(|| (index, String::new()));
+                        if key.key == "backspace" {
+                            draft.pop();
+                        } else {
+                            draft.clear();
+                        }
+                        cx.notify();
+                    }
+                    "v" if key.modifiers.control => {
+                        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                            let digits = text.trim().trim_end_matches(unit).trim_end();
+                            if digits.len() <= 9 && digits.bytes().all(|byte| byte.is_ascii_digit())
+                            {
+                                this.overlay_adjustment_edit = Some((index, digits.into()));
+                                cx.notify();
+                            }
+                        }
+                    }
+                    _ => {
+                        let digit = key.key_char.as_deref().unwrap_or(&key.key);
+                        if key.modifiers.control
+                            || key.modifiers.alt
+                            || digit.len() != 1
+                            || !digit.as_bytes()[0].is_ascii_digit()
+                        {
+                            return;
+                        }
+                        let (_, draft) = this
+                            .overlay_adjustment_edit
+                            .get_or_insert_with(|| (index, String::new()));
+                        if draft.len() < 9 {
+                            draft.push_str(digit);
+                            cx.notify();
+                        }
+                    }
+                }
+                cx.stop_propagation();
+            }))
+    }
+
+    #[cfg(windows)]
     fn overlay_preferences(&self, cx: &mut Context<Self>) -> Div {
         let settings = self.overlay;
         let corners = [
@@ -438,21 +623,18 @@ impl Preview {
                 horizontal,
                 "px",
                 settings.offsets[0],
-                0..=OverlaySettings::MAX_OFFSET,
                 ["overlay-x-less", "overlay-x-more"],
             ),
             (
                 vertical,
                 "px",
                 settings.offsets[1],
-                0..=OverlaySettings::MAX_OFFSET,
                 ["overlay-y-less", "overlay-y-more"],
             ),
             (
                 "Background opacity",
                 "%",
                 settings.opacity,
-                OverlaySettings::MIN_OPACITY..=OverlaySettings::MAX_OPACITY,
                 ["overlay-opacity-less", "overlay-opacity-more"],
             ),
         ];
@@ -461,6 +643,8 @@ impl Preview {
             .flex()
             .flex_col()
             .gap_2()
+            .child(div().child("Overlay style"))
+            .child(self.overlay_style_dropdown(cx))
             .child(div().child("Screen corner"))
             .child(
                 div()
@@ -496,23 +680,18 @@ impl Preview {
             )
             .child(div().child("Shift-click to adjust by 10."))
             .children(adjusters.into_iter().enumerate().map(
-                |(index, (label, unit, value, range, ids))| {
+                |(index, (label, unit, value, ids))| {
                     let [decrease, increase] = [-1, 1].map(|direction| {
                         let (id, symbol, action) = if direction < 0 {
                             (ids[0], "−", "Decrease")
                         } else {
                             (ids[1], "+", "Increase")
                         };
-                        let range = range.clone();
                         button(id, symbol)
                             .aria_label(format!("{action} {label}"))
                             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                                 let mut next = this.overlay;
-                                let field = if index < 2 {
-                                    &mut next.offsets[index]
-                                } else {
-                                    &mut next.opacity
-                                };
+                                let (field, range) = next.adjustment(index);
                                 let step = if event.modifiers().shift { 10 } else { 1 };
                                 let value = field
                                     .saturating_add_signed(direction * step)
@@ -527,8 +706,9 @@ impl Preview {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(div().flex_1().child(format!("{label} · {value} {unit}")))
+                        .child(div().flex_1().child(label))
                         .child(decrease)
+                        .child(self.overlay_adjustment_field(index, label, unit, value, cx))
                         .child(increase)
                 },
             ))
