@@ -51,6 +51,8 @@ pub fn position_overlay(
     window: &impl raw_window_handle::HasWindowHandle,
     display: u64,
     primary: bool,
+    far_edges: [bool; 2],
+    offsets: [u16; 2],
 ) {
     use windows::Win32::{
         Foundation::{HWND, RECT},
@@ -121,18 +123,51 @@ pub fn position_overlay(
                     _ => {}
                 }
             }
-            let gap = (12 * GetDpiForWindow(hwnd) / 96) as i32;
+            let dpi = match GetDpiForWindow(hwnd) {
+                0 => 96,
+                dpi => dpi,
+            };
             let _ = SetWindowPos(
                 hwnd,
                 None,
-                (area.right - (rect.right - rect.left) - gap).max(area.left),
-                (area.bottom - (rect.bottom - rect.top) - gap).max(area.top),
+                overlay_axis(
+                    area.left,
+                    area.right,
+                    rect.right - rect.left,
+                    far_edges[0],
+                    offsets[0],
+                    dpi,
+                ),
+                overlay_axis(
+                    area.top,
+                    area.bottom,
+                    rect.bottom - rect.top,
+                    far_edges[1],
+                    offsets[1],
+                    dpi,
+                ),
                 0,
                 0,
                 SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
             );
         }
     }
+}
+
+fn overlay_axis(start: i32, end: i32, size: i32, far_edge: bool, offset: u16, dpi: u32) -> i32 {
+    let last = (end - size).max(start);
+    let gap = ((u32::from(offset) * dpi + 48) / 96) as i32;
+    let origin = if far_edge { last - gap } else { start + gap };
+    origin.clamp(start, last)
+}
+
+#[test]
+fn overlay_position_scales_and_clamps_offsets_on_either_edge() {
+    assert_eq!(overlay_axis(-1920, 0, 300, false, 12, 144), -1902);
+    assert_eq!(overlay_axis(-1920, 0, 300, true, 12, 144), -318);
+    assert_eq!(overlay_axis(40, 800, 300, false, 4096, 96), 500);
+    assert_eq!(overlay_axis(40, 800, 300, true, 4096, 96), 40);
+    assert_eq!(overlay_axis(40, 200, 300, true, 12, 96), 40);
 }
 
 /// Read the current user's Windows animation preference on window activation.

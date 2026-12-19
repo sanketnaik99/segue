@@ -143,6 +143,11 @@ impl Preview {
         self.details = true;
         self.panel = panel;
         self.picker = None;
+        self.theme_dropdown_open = false;
+        #[cfg(windows)]
+        {
+            self.overlay_preview_until = None;
+        }
     }
     fn confirm(&mut self, enable: bool, cx: &mut Context<Self>) {
         if self.busy || self.automatic() {
@@ -404,42 +409,69 @@ impl Preview {
         body.child(actions)
     }
 
-    fn check_for_updates(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.update_check, updates::Check::Checking) {
-            return;
-        }
-        self.update_check = updates::Check::Checking;
-        cx.notify();
-        let task = cx.background_spawn(async { updates::latest_release() });
-        cx.spawn(async move |view, cx| {
-            let result = task.await;
-            let _ = view.update(cx, |view, cx| {
-                view.update_check = updates::Check::Finished(result);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn preferences(&self, cx: &mut Context<Self>) -> Div {
-        let page = div()
-            .child(heading(
-                "Preferences",
-                "Manage how Segue runs in the background.",
-            ))
-            .child(div().text_lg().child("Theme"))
+    #[cfg(windows)]
+    fn overlay_preferences(&self, cx: &mut Context<Self>) -> Div {
+        let settings = self.overlay;
+        let corners = [
+            (OverlayCorner::TopLeft, "overlay-top-left", "Top left"),
+            (OverlayCorner::TopRight, "overlay-top-right", "Top right"),
+            (
+                OverlayCorner::BottomLeft,
+                "overlay-bottom-left",
+                "Bottom left",
+            ),
+            (
+                OverlayCorner::BottomRight,
+                "overlay-bottom-right",
+                "Bottom right",
+            ),
+        ];
+        let [right, bottom] = settings.corner.far_edges();
+        let horizontal = if right { "Right offset" } else { "Left offset" };
+        let vertical = if bottom {
+            "Bottom offset"
+        } else {
+            "Top offset"
+        };
+        let adjusters = [
+            (
+                horizontal,
+                "px",
+                settings.offsets[0],
+                0..=OverlaySettings::MAX_OFFSET,
+                ["overlay-x-less", "overlay-x-more"],
+            ),
+            (
+                vertical,
+                "px",
+                settings.offsets[1],
+                0..=OverlaySettings::MAX_OFFSET,
+                ["overlay-y-less", "overlay-y-more"],
+            ),
+            (
+                "Background opacity",
+                "%",
+                settings.opacity,
+                OverlaySettings::MIN_OPACITY..=OverlaySettings::MAX_OPACITY,
+                ["overlay-opacity-less", "overlay-opacity-more"],
+            ),
+        ];
+        div()
+            .mt_3()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().child("Screen corner"))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .mt_2()
-                    .mb_4()
-                    .children(Theme::ALL.map(|theme| {
-                        let selected = Theme::active() == theme;
+                    .children(corners.map(|(corner, id, label)| {
+                        let selected = corner == settings.corner;
                         styled_button(
-                            theme.id(),
-                            theme.label(),
+                            id,
+                            label,
                             if selected {
                                 ButtonStyle::Selected
                             } else {
@@ -451,8 +483,152 @@ impl Preview {
                         } else {
                             gpui::Toggled::False
                         })
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_theme(theme, cx)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_overlay(
+                                OverlaySettings {
+                                    corner,
+                                    ..this.overlay
+                                },
+                                cx,
+                            );
+                        }))
                     })),
+            )
+            .child(div().child("Shift-click to adjust by 10."))
+            .children(adjusters.into_iter().enumerate().map(
+                |(index, (label, unit, value, range, ids))| {
+                    let [decrease, increase] = [-1, 1].map(|direction| {
+                        let (id, symbol, action) = if direction < 0 {
+                            (ids[0], "−", "Decrease")
+                        } else {
+                            (ids[1], "+", "Increase")
+                        };
+                        let range = range.clone();
+                        button(id, symbol)
+                            .aria_label(format!("{action} {label}"))
+                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                                let mut next = this.overlay;
+                                let field = if index < 2 {
+                                    &mut next.offsets[index]
+                                } else {
+                                    &mut next.opacity
+                                };
+                                let step = if event.modifiers().shift { 10 } else { 1 };
+                                let value = field
+                                    .saturating_add_signed(direction * step)
+                                    .clamp(*range.start(), *range.end());
+                                if value != *field {
+                                    *field = value;
+                                    this.set_overlay(next, cx);
+                                }
+                            }))
+                    });
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().flex_1().child(format!("{label} · {value} {unit}")))
+                        .child(decrease)
+                        .child(increase)
+                },
+            ))
+            .child(
+                action_row()
+                    .flex_wrap()
+                    .child(
+                        button("overlay-preview", "Preview overlay").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.overlay_preview_until =
+                                    Some(std::time::Instant::now() + Duration::from_secs(8));
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        button("overlay-reset", "Reset overlay appearance").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.set_overlay(
+                                    OverlaySettings {
+                                        enabled: this.overlay.enabled,
+                                        ..OverlaySettings::default()
+                                    },
+                                    cx,
+                                );
+                            },
+                        )),
+                    ),
+            )
+    }
+
+    fn preferences(&self, cx: &mut Context<Self>) -> Div {
+        let active = Theme::active();
+        let expanded = self.theme_dropdown_open;
+        let focus = self.theme_focus.as_ref().unwrap();
+        let page = div()
+            .child(heading(
+                "Preferences",
+                "Manage how Segue runs in the background.",
+            ))
+            .child(div().text_lg().child("Theme"))
+            .child(
+                div()
+                    .id("theme-dropdown")
+                    .mt_2()
+                    .mb_4()
+                    .max_w(px(360.))
+                    .child(
+                        device_field("theme-trigger", expanded)
+                            .track_focus(focus)
+                            .aria_label(format!("Theme, {}", active.label()))
+                            .aria_expanded(expanded)
+                            .child(div().flex_1().child(active.label()))
+                            .child(if expanded { "▴" } else { "▾" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.theme_dropdown_open = !this.theme_dropdown_open;
+                                cx.notify();
+                            })),
+                    )
+                    .when(expanded, |dropdown| {
+                        dropdown
+                            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                this.theme_dropdown_open = false;
+                                cx.notify();
+                            }))
+                            .on_key_down(cx.listener(
+                                |this, event: &gpui::KeyDownEvent, window, cx| {
+                                    if event.keystroke.key == "escape" {
+                                        this.theme_dropdown_open = false;
+                                        window.focus(this.theme_focus.as_ref().unwrap(), cx);
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .id("theme-options")
+                                    .role(gpui::Role::ListBox)
+                                    .aria_label("Themes")
+                                    .mt_1()
+                                    .p_1()
+                                    .rounded_lg()
+                                    .border_1()
+                                    .border_color(rgb(FERN))
+                                    .bg(rgb(DEEP))
+                                    .children(Theme::ALL.map(|theme| {
+                                        device_option(theme.id(), theme == active, true)
+                                            .aria_label(theme.label())
+                                            .tab_index(0)
+                                            .child(theme.label())
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.theme_dropdown_open = false;
+                                                window
+                                                    .focus(this.theme_focus.as_ref().unwrap(), cx);
+                                                this.set_theme(theme, cx);
+                                            }))
+                                    })),
+                            )
+                    }),
             )
             .children(self.theme_error.clone());
         #[cfg(windows)]
@@ -471,66 +647,16 @@ impl Preview {
                     .border_t_1()
                     .border_color(rgb(FERN))
                     .child(
-                        preference_switch("overlay", "Game/Chat overlay", self.overlay_enabled)
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_overlay(cx))),
+                        preference_switch("overlay", "Game/Chat overlay", self.overlay.enabled)
+                            .on_click(cx.listener(|this, _, _, cx| this.set_overlay(OverlaySettings { enabled: !this.overlay.enabled, ..this.overlay }, cx))),
                     ),
             )
             .child(div().child(
                 "Briefly shows balance changes and keeps the mute badge visible while the mic is muted.",
             ))
+            .child(self.overlay_preferences(cx))
             .children(self.overlay_error.clone());
-        let (status, release_url) = match &self.update_check {
-            updates::Check::Idle => (None, None),
-            updates::Check::Checking => (Some("Checking GitHub for updates…".into()), None),
-            updates::Check::Finished(Ok(version)) => {
-                if updates::is_newer(version) {
-                    (
-                        Some(format!("Version {version} is available.")),
-                        Some(updates::release_page(version)),
-                    )
-                } else {
-                    (
-                        Some(format!("You're up to date. Latest release {version}.")),
-                        None,
-                    )
-                }
-            }
-            updates::Check::Finished(Err(error)) => (Some((*error).into()), None),
-        };
-        let updates = div()
-            .mt_6()
-            .pt_4()
-            .border_t_1()
-            .border_color(rgb(FERN))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(div().text_lg().child("Updates"))
-                            .child(
-                                div()
-                                    .mt_2()
-                                    .child(format!("Installed version {}", updates::VERSION)),
-                            ),
-                    )
-                    .child(
-                        button("check-updates", "Check for updates")
-                            .flex_none()
-                            .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx))),
-                    ),
-            )
-            .children(status.map(|status| div().mt_1().child(status)))
-            .children(release_url.map(|url| {
-                action_row().mt_3().justify_end().child(
-                    styled_button("open-release", "Open download page", ButtonStyle::Primary)
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
-                )
-            }));
-        page.child(updates)
+        page
     .child(div().mt_6().pt_4().border_t_1().border_color(rgb(FERN)).text_lg().child("System tray"))
     .child(div().mt_2().child("Closing the window keeps Segue running. Double-click the tray icon to reopen it, or choose Quit to end this session."))
     }

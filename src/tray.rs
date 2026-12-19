@@ -13,6 +13,34 @@ use tray_icon::{
 mod overlay;
 mod panel;
 
+pub(crate) async fn run_overlay_preview(cx: &mut gpui::AsyncApp, view: &Entity<Preview>) {
+    let mut pulse = overlay::Pulse::default();
+    loop {
+        let (settings_open, task) = cx.update(|cx| {
+            let settings_open = cx
+                .windows()
+                .iter()
+                .any(|w| w.downcast::<Preview>().is_some());
+            (settings_open, overlay::sync(cx, view, &mut pulse))
+        });
+        if let Some(task) = task
+            && let Err(error) = task.await
+        {
+            view.update(cx, |state, cx| {
+                state.overlay_preview_until = None;
+                state.overlay_error = Some(format!("Could not open the overlay. {error}"));
+                cx.notify();
+            });
+        }
+        if !settings_open {
+            break;
+        }
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(100))
+            .await;
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Status {
     output: &'static str,

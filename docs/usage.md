@@ -28,8 +28,16 @@ Sign-in launch is off by default. After saving all three outputs, turn on **Laun
 
 Windows starts the exact executable you registered. If you move the app or switch builds, disable sign-in launch in the old copy first, then enable it in the new one.
 
+## Game/Chat overlay
+
+In **Settings → Preferences**, choose a screen corner and adjust the horizontal and vertical offsets from that corner. The offsets use logical pixels and the overlay stays within the active display's work area. Click an adjustment button while holding Shift to change the value by 10.
+
+**Background opacity** adjusts the panel behind the meter and microphone icon. **Reset overlay appearance** restores the bottom-right corner, 12 px offsets, and 48% opacity.
+
+Choose **Preview overlay** to show sample balance and mic indicators for eight seconds on the display containing Preferences. You can adjust the position and opacity while it is visible. The preview works while the Game/Chat overlay is off and without a connected headset.
+
 ## Updating Segue
 
-In **Settings → Preferences**, choose **Check for updates** to compare your installed version with the latest Windows release on GitHub. If a newer version is available, choose **Open download page** and download `Segue.exe` from the release assets.
+Download the new `Segue.exe` from the [GitHub releases page](https://github.com/sanketnaik99/segue/releases).
 
 Choose **Quit Segue** from the tray menu, replace your existing `Segue.exe` in the same folder, then open it. Your saved output assignments carry over and Windows sign-in still points to the same executable.

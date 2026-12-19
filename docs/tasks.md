@@ -97,13 +97,14 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 
 ## Deferred
 
-- [ ] Add opt-in in-place updates. Sign Windows release artifacts, verify the download before installing it, and use a helper to replace `Segue.exe` after Segue exits. Relaunch with the same executable path and restore the previous copy if the new version fails to start.
 - [ ] Verify a live upgrade from v0.1.0 to v0.2.0, including launch at sign-in.
   - Both published `Segue.exe` downloads matched their GitHub SHA-256 digests and embedded version numbers. An isolated test using the settings code from both release tags confirmed that v0.2.0 reads complete and partial v0.1.0 assignments without rewriting them. v0.1.0 also reads assignments saved by v0.2.0.
   - Both versions register the absolute executable path for sign-in. Replacing `Segue.exe` at the same path keeps the existing command valid. If the path changes, enable launch at sign-in from the new copy to update the entry, then verify which copy starts at the next sign-in.
 
 ## Future scope
 
+- [x] Add saved overlay corner, edge offsets, and background opacity controls in Preferences, with a reset.
+- [ ] Verify overlay placement and readability on Windows across taskbar positions, mixed display scaling, and light and dark backgrounds.
 - [x] Add Deep Sea, Midnight Purple, Monochrome Beach, Slate & Teal, Chocolate Stack, and Woodland Camp in Preferences. Save the selected theme and apply it across Studio, settings, the tray panel, and the overlay. Keep the current Segue theme as the default.
 
 - [ ] Verify that Segue can read the BlackShark V3 Pro for Xbox headset's physical Game/Chat balance and microphone mute state over the 2.4 GHz connection. Check both controls across reconnects and distinguish headset mute from Windows or app mute. Use read-only observations.

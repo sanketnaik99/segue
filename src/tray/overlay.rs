@@ -1,4 +1,5 @@
 use super::{App, ConnectionState, Entity, Preview, panel};
+use crate::OverlaySettings;
 use crate::studio::{
     balance_blocks, balance_status,
     controls::{CHAT, GAME, MIC, MIC_MUTED},
@@ -15,12 +16,14 @@ pub(super) struct Overlay {
     view: Entity<Preview>,
     display: DisplayId,
     content: Content,
+    placement: (crate::OverlayCorner, [u16; 2]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Content {
     BalanceAndMic,
     MutedMic,
+    Preview,
 }
 
 #[derive(Default)]
@@ -62,7 +65,7 @@ fn changed<T: PartialEq>(previous: Option<T>, current: Option<T>) -> bool {
 }
 
 fn has_status(state: &Preview) -> bool {
-    state.overlay_enabled
+    state.overlay.enabled
         && matches!(state.snapshot, Some(Ok((_, ConnectionState::Connected))))
         && state.headset_controls != (None, None)
 }
@@ -74,30 +77,57 @@ pub(super) fn sync(
 ) -> Option<gpui::Task<gpui::Result<gpui::WindowHandle<Overlay>>>> {
     let windows = cx.windows();
     let state = view.read(cx);
+    let settings = state.overlay;
+    let placement = (settings.corner, settings.offsets);
     let controls = state.headset_controls;
     let connected = matches!(state.snapshot, Some(Ok((_, ConnectionState::Connected))));
+    let now = Instant::now();
+    let preview_requested = state.details
+        && state.panel == crate::settings::Panel::Preferences
+        && state.overlay_preview_until.is_some_and(|until| now < until);
+    let settings_window = windows.iter().find_map(|w| w.downcast::<Preview>());
+    let preview_display = settings_window
+        .filter(|_| preview_requested)
+        .and_then(|handle| {
+            handle
+                .update(cx, |_, window, cx| {
+                    if is_minimized(window) {
+                        return None;
+                    }
+                    window.display(cx).or_else(|| cx.primary_display())
+                })
+                .ok()
+                .flatten()
+        });
+    let state = view.read(cx);
     let available = has_status(state)
         && !windows
             .iter()
             .any(|w| w.downcast::<panel::Panel>().is_some())
-        && windows
-            .iter()
-            .find_map(|w| w.downcast::<Preview>())
-            .is_none_or(|handle| {
-                handle
-                    .update(cx, |_, window, _| is_minimized(window))
-                    .unwrap_or(false)
-            });
-    let content = pulse.update(controls, connected, available, Instant::now());
+        && settings_window.is_none_or(|handle| {
+            handle
+                .update(cx, |_, window, _| is_minimized(window))
+                .unwrap_or(false)
+        });
+    let live_content = pulse.update(controls, connected, available, now);
+    let content = if preview_display.is_some() {
+        Some(Content::Preview)
+    } else {
+        live_content
+    };
     let visible = content.is_some();
     let primary = visible.then(|| cx.primary_display()).flatten();
-    let display = visible
-        .then(|| foreground_display().and_then(|id| cx.find_display(DisplayId::new(id))))
-        .flatten()
+    let display = preview_display
+        .or_else(|| {
+            visible
+                .then(|| foreground_display().and_then(|id| cx.find_display(DisplayId::new(id))))
+                .flatten()
+        })
         .or_else(|| primary.clone());
     if let Some(handle) = windows.into_iter().find_map(|w| w.downcast::<Overlay>()) {
         let _ = handle.update(cx, |overlay, window, _| {
             if content != Some(overlay.content)
+                || placement != overlay.placement
                 || display
                     .as_ref()
                     .is_none_or(|display| display.id() != overlay.display)
@@ -111,15 +141,26 @@ pub(super) fn sync(
     let display = display?;
     let area = display.visible_bounds();
     let width = match content {
-        Content::BalanceAndMic => 248.,
+        Content::BalanceAndMic | Content::Preview => 248.,
         Content::MutedMic => 44.,
     };
     let dimensions = size(px(width), px(38.));
-    let gap = px(12.);
+    let far_edges = settings.corner.far_edges();
+    let [x, y] = settings.offsets.map(|offset| px(f32::from(offset)));
+    let axis = |start: gpui::Pixels, end: gpui::Pixels, extent, far, gap| {
+        let last = (end - extent).max(start);
+        (if far { last - gap } else { start + gap }).clamp(start, last)
+    };
     let bounds = Bounds::new(
         point(
-            (area.right() - dimensions.width - gap).max(area.left()),
-            (area.bottom() - dimensions.height - gap).max(area.top()),
+            axis(area.left(), area.right(), dimensions.width, far_edges[0], x),
+            axis(
+                area.top(),
+                area.bottom(),
+                dimensions.height,
+                far_edges[1],
+                y,
+            ),
         ),
         dimensions,
     );
@@ -141,7 +182,13 @@ pub(super) fn sync(
             ..Default::default()
         },
         move |window, cx| {
-            position_overlay(window, display_id.into(), on_primary);
+            position_overlay(
+                window,
+                display_id.into(),
+                on_primary,
+                far_edges,
+                settings.offsets,
+            );
             window.set_window_title("Segue Game/Chat overlay");
             cx.new(|cx| {
                 cx.observe(&view, |_, _, cx| cx.notify()).detach();
@@ -149,6 +196,7 @@ pub(super) fn sync(
                     view,
                     display: display_id,
                     content,
+                    placement,
                 }
             })
         },
@@ -208,7 +256,7 @@ fn overlay_requires_opt_in_and_current_headset_status() {
     };
     *link = ConnectionState::Connected;
     assert!(!has_status(&view));
-    view.overlay_enabled = true;
+    view.overlay.enabled = true;
     assert!(has_status(&view));
     view.headset_controls = (None, Some(false));
     assert!(has_status(&view));
@@ -227,7 +275,14 @@ fn overlay_requires_opt_in_and_current_headset_status() {
 
 impl Render for Overlay {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (balance, muted) = self.view.read(cx).headset_controls;
+        let state = self.view.read(cx);
+        let (balance, muted) = if self.content == Content::Preview {
+            (Some(13), Some(true))
+        } else {
+            state.headset_controls
+        };
+        let opacity = f32::from(state.overlay.opacity) / f32::from(OverlaySettings::MAX_OPACITY);
+        let translucent = state.overlay.opacity < OverlaySettings::default().opacity;
         let amber = rgb(MODE_PAUSED);
         div()
             .size_full()
@@ -238,17 +293,20 @@ impl Render for Overlay {
             .rounded_lg()
             .border_1()
             .border_color(rgb(SAGE).alpha(0.35))
-            .bg(rgb(DEEP).alpha(0.48))
+            .bg(rgb(DEEP).alpha(opacity))
             .when(self.content == Content::MutedMic, |row| {
                 row.justify_center().px_0()
             })
-            .when(self.content == Content::BalanceAndMic, |row| {
+            .when(self.content != Content::MutedMic, |row| {
                 row.child(
                     balance_status(balance)
                         .flex()
                         .flex_1()
                         .items_center()
                         .gap_2()
+                        .when(translucent, |meter| {
+                            meter.rounded_md().px_1().py_1().bg(rgb(DEEP).alpha(0.85))
+                        })
                         .child(icon(GAME, 16.))
                         .child(balance_blocks(balance, px(2.)))
                         .child(icon(CHAT, 16.)),
@@ -269,7 +327,19 @@ impl Render for Overlay {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .when(muted == Some(true), |chip| chip.bg(amber.alpha(0.23)))
+                    .when(translucent || muted == Some(true), |chip| {
+                        let backdrop = if translucent {
+                            let dark = rgb(DEEP).alpha(0.85);
+                            if muted == Some(true) {
+                                dark.blend(amber.alpha(0.23))
+                            } else {
+                                dark
+                            }
+                        } else {
+                            amber.alpha(0.23)
+                        };
+                        chip.bg(backdrop)
+                    })
                     .child(
                         icon(if muted == Some(true) { MIC_MUTED } else { MIC }, 16.)
                             .text_color(if muted == Some(true) {

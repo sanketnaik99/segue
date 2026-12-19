@@ -6,7 +6,6 @@ mod settings;
 mod studio;
 #[cfg(windows)]
 mod tray;
-mod updates;
 #[cfg(not(windows))]
 use gpui::TaskExt;
 use gpui::{
@@ -56,10 +55,85 @@ fn overlay_settings_path() -> io::Result<PathBuf> {
 }
 
 #[cfg(windows)]
-fn load_overlay() -> io::Result<bool> {
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum OverlayCorner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    #[default]
+    BottomRight,
+}
+
+#[cfg(windows)]
+impl OverlayCorner {
+    fn far_edges(self) -> [bool; 2] {
+        [
+            matches!(self, Self::TopRight | Self::BottomRight),
+            matches!(self, Self::BottomLeft | Self::BottomRight),
+        ]
+    }
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+struct OverlaySettings {
+    enabled: bool,
+    corner: OverlayCorner,
+    offsets: [u16; 2],
+    opacity: u16,
+}
+
+#[cfg(windows)]
+impl Default for OverlaySettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            corner: OverlayCorner::default(),
+            offsets: [12, 12],
+            opacity: 48,
+        }
+    }
+}
+
+#[cfg(windows)]
+impl OverlaySettings {
+    const MAX_OFFSET: u16 = 4096;
+    const MIN_OPACITY: u16 = 20;
+    const MAX_OPACITY: u16 = 100;
+}
+
+#[cfg(windows)]
+fn parse_overlay(bytes: &[u8]) -> io::Result<OverlaySettings> {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Current(OverlaySettings),
+        Legacy(bool),
+    }
+
+    let mut settings = match serde_json::from_slice(bytes)? {
+        Saved::Current(settings) => settings,
+        Saved::Legacy(enabled) => OverlaySettings {
+            enabled,
+            ..OverlaySettings::default()
+        },
+    };
+    settings.offsets = settings
+        .offsets
+        .map(|offset| offset.min(OverlaySettings::MAX_OFFSET));
+    settings.opacity = settings
+        .opacity
+        .clamp(OverlaySettings::MIN_OPACITY, OverlaySettings::MAX_OPACITY);
+    Ok(settings)
+}
+
+#[cfg(windows)]
+fn load_overlay() -> io::Result<OverlaySettings> {
     match fs::read(overlay_settings_path()?) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Ok(bytes) => parse_overlay(&bytes),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(OverlaySettings::default()),
         Err(e) => Err(e),
     }
 }
@@ -77,6 +151,8 @@ fn sample() -> Result<(Playback, ConnectionState), String> {
 #[derive(Default)]
 struct Preview {
     theme_error: Option<String>,
+    theme_dropdown_open: bool,
+    theme_focus: Option<gpui::FocusHandle>,
     details: bool,
     panel: settings::Panel,
     picker: Option<settings::Picker>,
@@ -86,10 +162,11 @@ struct Preview {
     startup: bool,
     startup_error: Option<String>,
     #[cfg(windows)]
-    overlay_enabled: bool,
+    overlay: OverlaySettings,
     #[cfg(windows)]
     overlay_error: Option<String>,
-    update_check: updates::Check,
+    #[cfg(windows)]
+    overlay_preview_until: Option<std::time::Instant>,
     monitor: Option<headset_switcher::Monitor>,
     busy: bool,
     checking_automatically: bool,
@@ -121,16 +198,15 @@ impl Preview {
     }
 
     #[cfg(windows)]
-    fn toggle_overlay(&mut self, cx: &mut Context<Self>) {
-        let enabled = !self.overlay_enabled;
+    fn set_overlay(&mut self, settings: OverlaySettings, cx: &mut Context<Self>) {
         let save = || {
             let path = overlay_settings_path()?;
             fs::create_dir_all(path.parent().unwrap())?;
-            fs::write(path, serde_json::to_vec(&enabled)?)
+            fs::write(path, serde_json::to_vec(&settings)?)
         };
         match if self.simulated { Ok(()) } else { save() } {
             Ok(()) => {
-                self.overlay_enabled = enabled;
+                self.overlay = settings;
                 self.overlay_error = None;
             }
             Err(e) => self.overlay_error = Some(format!("Could not save overlay setting. {e}")),
@@ -343,6 +419,8 @@ impl Render for Preview {
         }
         self.picker_focus
             .get_or_insert_with(|| std::array::from_fn(|_| cx.focus_handle().tab_stop(true)));
+        self.theme_focus
+            .get_or_insert_with(|| cx.focus_handle().tab_stop(true));
         let data = self.snapshot.as_ref().and_then(|r| r.as_ref().ok());
         let setup = self.selected.iter().any(Option::is_none);
         let details = self.details || setup || data.is_none();
@@ -464,8 +542,11 @@ fn main() {
                     }
                 });
                 cx.spawn(async move |cx| {
-                    let task = cx.update(|cx| open_settings(cx, view));
-                    if task.await.is_err() {
+                    let task = cx.update(|cx| open_settings(cx, view.clone()));
+                    if task.await.is_ok() {
+                        #[cfg(windows)]
+                        tray::run_overlay_preview(cx, &view).await;
+                    } else {
                         cx.update(|cx| cx.quit());
                     }
                 })
@@ -512,7 +593,7 @@ fn main() {
                         }
                     }
                     match load_overlay() {
-                        Ok(enabled) => preview.overlay_enabled = enabled,
+                        Ok(settings) => preview.overlay = settings,
                         Err(e) => {
                             preview.overlay_error =
                                 Some(format!("Could not read overlay setting. {e}"));
@@ -531,6 +612,27 @@ fn main() {
             open_settings(cx, view).detach_and_log_err(cx);
         });
 }
+#[test]
+#[cfg(windows)]
+fn overlay_settings_accept_legacy_flags_and_round_trip_appearance() {
+    let defaults = OverlaySettings::default();
+    assert!(parse_overlay(b"false").unwrap() == defaults);
+    assert!(
+        parse_overlay(b"true").unwrap()
+            == OverlaySettings {
+                enabled: true,
+                ..defaults
+            }
+    );
+    let saved = OverlaySettings {
+        enabled: true,
+        corner: OverlayCorner::TopLeft,
+        offsets: [27, 63],
+        opacity: 72,
+    };
+    assert!(parse_overlay(&serde_json::to_vec(&saved).unwrap()).unwrap() == saved);
+}
+
 #[test]
 fn restores_saved_choices_and_detects_missing_outputs() {
     let dir = std::env::temp_dir().join(format!("headset-switcher-test-{}", std::process::id()));
