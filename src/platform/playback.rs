@@ -1,6 +1,73 @@
-use crate::{Device, Playback};
+use crate::{CaptureMicStatus, Device, Playback};
 pub fn read_playback(include_inactive: bool) -> windows::core::Result<Playback> {
     with_com(|| snapshot(include_inactive))
+}
+
+/// Sets Windows capture volume (0..=100) for the unique active wireless
+/// BlackShark microphone matching `expected_name`, then reads back the result.
+pub fn set_capture_mic_volume(expected_name: &str, volume: u8) -> Result<CaptureMicStatus> {
+    let target = f32::from(volume.min(100)) / 100.0;
+    update_capture_mic(expected_name, |ctrl| {
+        // SAFETY: `ctrl` is a live IAudioEndpointVolume on the initialized COM
+        // thread; SetMasterVolumeLevelScalar borrows no caller buffers.
+        unsafe { ctrl.SetMasterVolumeLevelScalar(target, std::ptr::null()) }
+    })
+}
+
+/// Sets Windows capture mute for the unique active wireless BlackShark
+/// microphone matching `expected_name`, then reads back the result.
+pub fn set_capture_mic_mute(expected_name: &str, muted: bool) -> Result<CaptureMicStatus> {
+    update_capture_mic(expected_name, |ctrl| {
+        // SAFETY: `ctrl` is a live IAudioEndpointVolume on the initialized COM
+        // thread; SetMute borrows no caller buffers.
+        unsafe { ctrl.SetMute(muted, std::ptr::null()) }
+    })
+}
+
+fn update_capture_mic(
+    expected_name: &str,
+    write: impl FnOnce(&IAudioEndpointVolume) -> Result<()>,
+) -> Result<CaptureMicStatus> {
+    use windows::Win32::Foundation::E_FAIL;
+    with_com(|| {
+        // SAFETY: with_com initialized this thread. All interfaces are local
+        // to the call and collection indices are bounded by GetCount.
+        unsafe {
+            let audio: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)?;
+            let devices = audio.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+            let mut matched = None;
+            for index in 0..devices.GetCount()? {
+                let device = devices.Item(index)?;
+                let device_name = name(&device);
+                let lower = device_name.to_ascii_lowercase();
+                if device_name == expected_name
+                    && lower.contains("blackshark v3 pro xbox")
+                    && !lower.contains("usb -")
+                    && matched.replace((device, device_name)).is_some()
+                {
+                    return Err(windows::core::Error::new(
+                        E_FAIL,
+                        "Multiple matching microphones found",
+                    ));
+                }
+            }
+            let Some((device, device_name)) = matched else {
+                return Err(windows::core::Error::new(
+                    E_FAIL,
+                    "Selected microphone is unavailable",
+                ));
+            };
+            let volume: IAudioEndpointVolume = device.Activate(CLSCTX_INPROC_SERVER, None)?;
+            write(&volume)?;
+            Ok(CaptureMicStatus {
+                name: device_name,
+                volume: (volume.GetMasterVolumeLevelScalar()?.clamp(0.0, 1.0) * 100.0).round()
+                    as u8,
+                muted: volume.GetMute()?.as_bool(),
+            })
+        }
+    })
 }
 
 fn with_com<T>(read: impl FnOnce() -> Result<T>) -> Result<T> {

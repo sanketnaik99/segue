@@ -219,6 +219,20 @@ struct Preview {
     failure: Option<String>,
     snapshot: Option<Result<(Playback, ConnectionState), String>>,
     headset_controls: (Option<u8>, Option<bool>),
+    capture_mic: Option<headset_switcher::CaptureMicStatus>,
+    capture_mic_busy: bool,
+    capture_mic_error: Option<String>,
+    thx_status: Option<headset_switcher::ThxStatus>,
+    headset_info: headset_switcher::HeadsetInfo,
+    headset_write_busy: bool,
+    headset_write_error: Option<String>,
+    mic_eq_band: usize,
+    mic_eq_draft: Option<[i8; headset_switcher::EQ_BAND_COUNT]>,
+    speaker_eq_band: usize,
+    speaker_eq_draft: Option<[i8; headset_switcher::EQ_BAND_COUNT]>,
+    eq_drag: Option<(bool, usize)>,
+    mic_eq_bounds: Option<gpui::Bounds<gpui::Pixels>>,
+    speaker_eq_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     selected: Selection,
     warning: Option<String>,
 }
@@ -278,6 +292,205 @@ impl Preview {
             Err(e) => self.startup_error = Some(format!("Could not update sign-in setting. {e}")),
         }
         cx.notify();
+    }
+
+    #[cfg(windows)]
+    fn adjust_capture_mic_volume(&mut self, delta: i8, cx: &mut Context<Self>) {
+        let Some(mic) = self.capture_mic.clone() else {
+            return;
+        };
+        let next = (i16::from(mic.volume) + i16::from(delta)).clamp(0, 100) as u8;
+        if next == mic.volume || self.capture_mic_busy {
+            return;
+        }
+        if self.simulated {
+            self.capture_mic = Some(headset_switcher::CaptureMicStatus {
+                volume: next,
+                ..mic
+            });
+            self.capture_mic_error = None;
+            cx.notify();
+            return;
+        }
+        self.capture_mic_busy = true;
+        self.capture_mic_error = None;
+        cx.notify();
+        let name = mic.name;
+        let task = cx.background_spawn(async move {
+            headset_switcher::set_capture_mic_volume(&name, next).map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.capture_mic_busy = false;
+                match result {
+                    Ok(updated) => {
+                        this.capture_mic = Some(updated);
+                        this.capture_mic_error = None;
+                    }
+                    Err(e) => {
+                        this.capture_mic_error = Some(format!("Could not update mic volume. {e}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(windows)]
+    fn apply_headset_setting(
+        &mut self,
+        setting: headset_switcher::HeadsetSettingWrite,
+        cx: &mut Context<Self>,
+    ) {
+        use headset_switcher::HeadsetSettingWrite;
+        if self.headset_write_busy {
+            return;
+        }
+        if self.simulated {
+            match setting {
+                HeadsetSettingWrite::Sidetone(level) => self.headset_info.sidetone = Some(level),
+                HeadsetSettingWrite::MicPresetEq(preset) => {
+                    self.headset_info.mic_preset_eq = Some(preset);
+                    self.mic_eq_draft = None;
+                }
+                HeadsetSettingWrite::MicCustomEq(bands) => {
+                    self.headset_info.mic_custom_eq = Some(bands);
+                    self.mic_eq_draft = None;
+                }
+                HeadsetSettingWrite::SpeakerEqSlot {
+                    slot,
+                    bands,
+                    custom,
+                } => {
+                    for entry in &mut self.headset_info.speaker_eq_slots {
+                        entry.active = entry.index == slot.index;
+                        if entry.index == slot.index {
+                            entry.bands = Some(bands);
+                            entry.custom = custom;
+                        }
+                    }
+                    self.speaker_eq_draft = None;
+                }
+                HeadsetSettingWrite::Anc(state) => self.headset_info.anc = Some(state),
+                HeadsetSettingWrite::AutoPowerOff(minutes) => {
+                    self.headset_info.auto_power_off_minutes = Some(minutes);
+                }
+                HeadsetSettingWrite::HyperSpeed(mode) => {
+                    self.headset_info.hyperspeed_mode = Some(mode);
+                }
+                HeadsetSettingWrite::LedStatus(status) => {
+                    self.headset_info.led_status = Some(status);
+                }
+                HeadsetSettingWrite::RollerFunction(function) => {
+                    self.headset_info.roller_function = Some(function);
+                }
+                HeadsetSettingWrite::BtCallAction(action) => {
+                    self.headset_info.bt_call_action = Some(action);
+                }
+            }
+            self.headset_write_error = None;
+            cx.notify();
+            return;
+        }
+        self.headset_write_busy = true;
+        self.headset_write_error = None;
+        cx.notify();
+        let task =
+            cx.background_spawn(
+                async move { headset_switcher::write_xbox_receiver_setting(setting) },
+            );
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.headset_write_busy = false;
+                match result {
+                    Ok(readback) => {
+                        if let Some(v) = readback.sidetone {
+                            this.headset_info.sidetone = Some(v);
+                        }
+                        if let Some(v) = readback.mic_preset_eq {
+                            this.headset_info.mic_preset_eq = Some(v);
+                            this.mic_eq_draft = None;
+                        }
+                        if let Some(v) = readback.mic_custom_eq {
+                            this.headset_info.mic_custom_eq = Some(v);
+                            this.mic_eq_draft = None;
+                        }
+                        if !readback.speaker_eq_slots.is_empty() {
+                            this.headset_info.speaker_eq_slots = readback.speaker_eq_slots;
+                            this.speaker_eq_draft = None;
+                        }
+                        if let Some(v) = readback.anc {
+                            this.headset_info.anc = Some(v);
+                        }
+                        if let Some(v) = readback.auto_power_off_minutes {
+                            this.headset_info.auto_power_off_minutes = Some(v);
+                        }
+                        if let Some(v) = readback.hyperspeed_mode {
+                            this.headset_info.hyperspeed_mode = Some(v);
+                        }
+                        if let Some(v) = readback.led_status {
+                            this.headset_info.led_status = Some(v);
+                        }
+                        if let Some(v) = readback.roller_function {
+                            this.headset_info.roller_function = Some(v);
+                        }
+                        if let Some(v) = readback.bt_call_action {
+                            this.headset_info.bt_call_action = Some(v);
+                        }
+                        this.headset_write_error = None;
+                    }
+                    Err(e) => {
+                        this.headset_write_error = Some(format!("Could not write setting. {e}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(windows)]
+    fn toggle_capture_mic_mute(&mut self, cx: &mut Context<Self>) {
+        let Some(mic) = self.capture_mic.clone() else {
+            return;
+        };
+        if self.capture_mic_busy {
+            return;
+        }
+        let next = !mic.muted;
+        if self.simulated {
+            self.capture_mic = Some(headset_switcher::CaptureMicStatus { muted: next, ..mic });
+            self.capture_mic_error = None;
+            cx.notify();
+            return;
+        }
+        self.capture_mic_busy = true;
+        self.capture_mic_error = None;
+        cx.notify();
+        let name = mic.name;
+        let task = cx.background_spawn(async move {
+            headset_switcher::set_capture_mic_mute(&name, next).map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.capture_mic_busy = false;
+                match result {
+                    Ok(updated) => {
+                        this.capture_mic = Some(updated);
+                        this.capture_mic_error = None;
+                    }
+                    Err(e) => {
+                        this.capture_mic_error = Some(format!("Could not update mic mute. {e}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn toggle(&mut self, cx: &mut Context<Self>) {
@@ -405,18 +618,67 @@ impl Preview {
                 Ok((_, ConnectionState::Connected)) => None,
                 _ => Some((None, None)),
             };
+            #[cfg(windows)]
+            let extra_details = if check_receiver && refresh_controls {
+                let capture_mic = headset_switcher::read_endpoint_controls()
+                    .ok()
+                    .and_then(|eps| {
+                        headset_switcher::select_wireless_capture_mic(eps.into_iter().filter_map(
+                            |ep| {
+                                if !ep.capture {
+                                    return None;
+                                }
+                                let controls = ep.controls.ok()?;
+                                Some(headset_switcher::CaptureMicStatus {
+                                    name: ep.name,
+                                    volume: (controls.volume.clamp(0.0, 1.0) * 100.0).round() as u8,
+                                    muted: controls.muted,
+                                })
+                            },
+                        ))
+                    });
+                let thx = headset_switcher::read_thx_status();
+                let info = match snapshot.as_ref() {
+                    Ok((_, ConnectionState::Connected)) => {
+                        headset_switcher::read_xbox_receiver_headset_info()
+                    }
+                    _ => headset_switcher::HeadsetInfo::default(),
+                };
+                Some((capture_mic, thx, info))
+            } else {
+                None
+            };
+            #[cfg(not(windows))]
+            let extra_details: Option<(
+                Option<headset_switcher::CaptureMicStatus>,
+                headset_switcher::ThxStatus,
+                headset_switcher::HeadsetInfo,
+            )> = None;
             #[cfg(not(windows))]
             let _ = refresh_controls;
-            (snapshot, monitor, failure, controls)
+            (snapshot, monitor, failure, controls, extra_details)
         });
         cx.spawn(async move |this, cx| {
-            let (snapshot, monitor, failure, controls) = task.await;
+            let (snapshot, monitor, failure, controls, extra_details) = task.await;
             let _ = this.update(cx, |this, cx| {
                 let automatic = this.automatic();
                 let mut changed = this.snapshot.as_ref() != Some(&snapshot);
                 if let Some(controls) = controls {
                     changed |= this.headset_controls != controls;
                     this.headset_controls = controls;
+                }
+                if let Some((capture_mic, thx, info)) = extra_details {
+                    changed |= this.capture_mic != capture_mic
+                        || this.thx_status.as_ref() != Some(&thx)
+                        || this.headset_info != info;
+                    this.capture_mic = capture_mic;
+                    this.thx_status = Some(thx);
+                    this.headset_info = info;
+                } else if !matches!(snapshot.as_ref(), Ok((_, ConnectionState::Connected)))
+                    && this.headset_info != headset_switcher::HeadsetInfo::default()
+                {
+                    this.headset_info = headset_switcher::HeadsetInfo::default();
+                    changed = true;
                 }
                 this.busy = false;
                 this.checking_automatically = false;
@@ -574,7 +836,14 @@ fn main() {
         return;
     }
     let setup_preview = std::env::args_os().any(|arg| arg == "--setup-preview");
-    if setup_preview || std::env::args_os().any(|arg| arg == "--studio-preview") {
+    let mic_preview = std::env::args_os().any(|arg| arg == "--mic-preview");
+    let headset_preview = std::env::args_os().any(|arg| arg == "--headset-preview");
+    let thx_absent = std::env::args_os().any(|arg| arg == "--thx-absent");
+    if setup_preview
+        || mic_preview
+        || headset_preview
+        || std::env::args_os().any(|arg| arg == "--studio-preview")
+    {
         let theme = std::env::args()
             .find_map(|arg| Theme::from_id(arg.strip_prefix("--theme=")?))
             .unwrap_or_default();
@@ -584,11 +853,20 @@ fn main() {
             .run(move |cx| {
                 theme.apply();
                 let view = cx.new(|_| {
-                    if setup_preview {
+                    let mut preview = if setup_preview {
                         Preview::setup_preview()
                     } else {
                         Preview::studio_preview()
+                    };
+                    if thx_absent {
+                        preview.apply_synthetic_device_details(true);
                     }
+                    if mic_preview {
+                        preview.open_panel(settings::Panel::Microphone);
+                    } else if headset_preview {
+                        preview.open_panel(settings::Panel::Headset);
+                    }
+                    preview
                 });
                 cx.spawn(async move |cx| {
                     let task = cx.update(|cx| open_settings(cx, view.clone()));

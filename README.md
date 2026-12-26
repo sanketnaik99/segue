@@ -59,7 +59,7 @@ Screenshots were captured from Segue on Windows using simulated devices.
 ## Current limitations
 
 - Automatic detection supports the Xbox model through its **2.4 GHz USB receiver**. Bluetooth, wired USB, and other headsets are unsupported. Speakers can be any brand. Selecting another headset in the output picker still ties detection to the Xbox receiver.
-- Segue changes Windows playback defaults only. Microphone settings and volume stay as they are. Apps with an explicit device selection may keep using it. Stopping Auto-switch or quitting Segue leaves the last playback defaults in place.
+- Automatic switching changes Windows playback defaults only. Use the **Microphone** and **Headset** tabs in **Settings** to adjust Windows capture volume/mute and supported BlackShark V3 Pro onboard firmware settings directly. THX Spatial Audio is never bundled; when installed separately, Segue displays its noise cancellation status read-only. Apps with an explicit device selection may keep using it. Stopping Auto-switch or quitting Segue leaves the last playback defaults in place.
 - The overlay works on the desktop and in windowed or borderless games. Exclusive fullscreen can cover it.
 
 [Using Segue](docs/usage.md) · [Development](docs/development.md) · [Releases](docs/releases.md)

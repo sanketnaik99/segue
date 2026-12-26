@@ -110,3 +110,59 @@ Work through the sections in order. The routing tests and GPUI preview can use s
 - [ ] Verify that Segue can read the BlackShark V3 Pro for Xbox headset's physical Game/Chat balance and microphone mute state over the 2.4 GHz connection. Check both controls across reconnects and distinguish headset mute from Windows or app mute. Use read-only observations.
 - [ ] Show an on-screen Game/Chat balance indicator when the physical control moves. Make the shift toward **Game** or **Chat** clear and show the center position if the headset reports it. Let the indicator fade after the adjustment.
 - [ ] Show a persistent **Mic muted** indicator while the headset reports that its microphone is muted, including when Segue's main window is closed to the tray. Clear it when the headset confirms unmute. If the headset disconnects or stops reporting its state, treat mute as unknown.
+
+## 7. Replace Razer Synapse with Segue
+
+Scope this to the **Razer BlackShark V3 Pro for Xbox** over its 2.4 GHz USB receiver. Keep **THX Spatial Audio** strictly unbundled—never include, redistribute, or install THX drivers, model blobs, or `ThxV4Native.dll` in Segue.
+
+### 7.1 Verify Synapse-free operation
+
+- [ ] Quit and disable Razer Synapse startup (leaving the dongle in `Normal_Mode` instead of Synapse's `Driver_Mode`). Confirm Segue's link detection (`0x21`), physical mic mute (`0x55`), and balance dial (`0x5C`) readbacks and passive events keep working across power cycles, receiver unplug/replug, and sleep/resume.
+  - Readbacks (`0x21`, `0x55`, `0x5C`) and passive `0x55` (mute/unmute) and `0x5C` (balance) input reports verified after unplugging and replugging the receiver and powering the headset on with `RazerAppEngine` closed. Sleep/resume without Synapse remains to be checked.
+- [x] Confirm which onboard headset settings (mic EQ, speaker EQ, sidetone, ANC, auto power-off, HyperSpeed wireless mode, roller function, dongle LED mode) persist across power cycles and receiver reconnects without Synapse reapplying them.
+  - All queried onboard settings returned identically after receiver removal, reinsertion, and headset reconnect with `RazerAppEngine` closed; Windows capture level/mute and standalone THX Spatial Audio service also remained intact.
+- [ ] Test whether uninstalling Razer Synapse leaves the standalone THX Spatial Audio package and its Windows capture APO intact, and verify mic noise cancellation after a reboot.
+  - On December 26, 2026, uninstalling **Razer Synapse** silently removed **THX Spatial Audio USB 1532-0A4E!0A55**, its Driver Store packages, and `properties.json` (no checkbox, despite not being listed in Synapse's `installed.json` or `uninstall.xml`). Windows fell back to the generic USB Audio driver (`Xbox` casing instead of `XBOX`).
+  - Restoring the exported WHQL driver backup (`dongle_game`, `dongle_chat`, `apo4`, `svc`) brought back the running THX service and `XBOX` endpoints, and Auto-switch and all `headset_info` readbacks worked with Synapse removed. Re-adding `mic_noise_cancellation_enabled` (`true`) and `mic_noise_cancellation_level` (`0.33`) to the recreated `endpoints\microphone\properties.json` restored mic noise cancellation (verified live in Discord and `apo4.log`). Reboot verification remains to be checked.
+- [ ] Finish the remaining open checks in [section 6](#6-verify-the-first-release) and move the sign-in entry to the permanent `Segue.exe`.
+
+### 7.2 Read and display mic and headset settings
+
+- [x] Add plain-Rust decoders and unit tests (with synthetic packets) for read-only firmware queries covering firmware version, mic preset and custom 10-band EQ, sidetone, auto power-off, HyperSpeed wireless mode, speaker EQ slots, ANC status/level, roller function, and dongle LED mode.
+  - Verified live on the connected headset with Razer Synapse running (`cargo run --locked --example headset_info`). Verification without Synapse (`Normal_Mode`) remains in section 7.1.
+- [x] Read and display Windows capture endpoint volume and mute through Core Audio on the worker thread, keeping Windows mic mute separate from the headset's physical mute switch.
+- [x] Detect whether the standalone THX Spatial Audio service is installed and running; when it is absent, disable only software-DSP controls and show a calm unavailable state while keeping Windows and onboard headset controls usable.
+
+### 7.3 Build the Microphone and Headset settings pages
+
+Match the existing Segue Studio style, palette, focus states, and reduced-motion behavior. Label each section by its source layer (**Windows Core Audio**, **Onboard firmware**, or optional **THX APO** if present) so it is clear what survives uninstalling Synapse and what is separate from physical headset mute.
+
+- [ ] Build the **Microphone** settings tab (interactive Windows input level & mute implemented; firmware/THX editing depends on 7.4):
+  - Header with live/muted badge distinguishing the headset's physical mute toggle from Windows mute.
+  - **Input level** section (**Windows Core Audio**) with level bar, `−`/`+` steppers (Shift-click for 10%), Windows mute toggle, and endpoint caption.
+  - **Noise cancellation** section (**THX APO service**) with toggle, level slider/stepper, secondary toggles for Voice clarity, Volume leveling, and Voice gate, and a warning callout that disables only these software-DSP controls when THX is absent.
+  - **Mic equalizer** section (**Onboard firmware**) with preset chips (`Default`, `Conference`, `Broadcast`, `Mic boost`) and an interactive 10-band EQ editor (31 Hz–16 kHz, −12 to +12 dB).
+  - **Sidetone** section (**Onboard firmware**) with toggle and level readout, plus footer **Read from headset** and **Apply** actions.
+- [ ] Build the **Headset** settings tab (read-only view implemented; interactive editing depends on 7.4):
+  - **Speaker equalizer** section (**Onboard firmware**) showing the five enabled headset slots (`Default`, `Game`, `Movie`, `Music`, `Custom`) with an interactive 10-band EQ editor.
+  - **Active noise cancellation** section (**Onboard firmware**) with `Off` / `ANC` / `Ambient` selector and level 1–4 stepper.
+  - **Power & wireless** section with Auto power-off selector, Ultra low latency toggle, and Receiver LED mode chips (`Off`, `Mode 1`, `Mode 2`).
+  - **Hardware controls** section with balance dial function selector, plus footer **Read from headset** and **Apply** actions noting that firmware updates still use Razer's updater.
+- [x] Show **Microphone** and **Headset** tabs in the Settings left rail alongside firmware version caption. (Dongle `Normal mode` vs. `Driver mode` badge still awaits a verified query opcode.)
+- [x] Add simulated preview states for both tabs (connected, disconnected, THX service absent, mic muted) to verify layout, keyboard navigation, and contrast without hardware.
+  - User confirmed the `--mic-preview` / **Headset** / **Overview** previews look great. Keyboard focus and `--thx-absent` visual check remain optional follow-ups.
+- [x] Keep Studio calm: add compact status chips for mic/noise-cancellation/ANC state and quick footer links into **Microphone** and **Headset** without crowding the main view.
+
+### 7.4 Add write support for onboard settings
+
+- [x] Add interactive Windows Core Audio capture volume and mute controls (background worker, unique active wireless BlackShark endpoint check, readback after write, inline error reporting without retry loops).
+- [x] Implement and verify HID writes one control at a time (starting with mic EQ and sidetone, then speaker EQ, ANC, auto power-off, ultra low latency, dongle LED mode, and roller assignment). Read back each setting after writing and surface errors without retrying in a loop.
+  - Verified live without Synapse: sidetone (`0x98`/`0x99`, range `0..=15`), all four mic EQ presets (`0x96`, `32`–`35`), custom 10-band mic EQ (`0x97`), speaker EQ slot switching and 10-band editor (`0xE1`/`0x95`/`0xE0`/`0xE1`), ANC (`0x92`), auto power-off (`0xAC`), HyperSpeed mode (`0xDF`), receiver LED (`0xE6`), roller function (`0xEA`), and Bluetooth incoming call action (`0x5D`/`0xDD`).
+- [ ] Keep all Windows/HID I/O on background workers and keep firmware updates out of scope (continue using Razer's updater when needed).
+
+### 7.5 Open-source mic noise cancellation (future scope)
+
+- [ ] Evaluate **DeepFilterNet** (and compare against **RNNoise**) for real-time mic noise suppression quality, CPU usage, and latency on Windows.
+- [ ] Evaluate **Equalizer APO** integration (for example, configuring a DeepFilterNet or RNNoise VST plugin on the selected BlackShark capture endpoint) as a fully open-source replacement for the proprietary THX mic noise cancellation layer.
+- [ ] Decide whether Segue should stay focused on driving/configuring an external Equalizer APO setup, keep suppression external (such as Discord/app-level suppression), or pursue a standalone capture APO.
+

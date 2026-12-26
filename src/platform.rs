@@ -38,8 +38,21 @@ use windows::{
 use crate::{
     ConnectionState,
     receiver_report::{
-        BALANCE_QUERY, BATTERY_QUERY, HeadsetControlEvent, MUTE_QUERY, REPORT_LEN,
-        decode_battery_reply, decode_control_event, decode_headset_reply, headset_query,
+        ANC_QUERY, AncMode, AncState, BALANCE_QUERY, BATTERY_QUERY, BT_CALL_ACTION_QUERY,
+        BtCallAction, EQ_BAND_COUNT, FIRMWARE_VERSION_QUERY, HYPERSPEED_MODE_QUERY,
+        HeadsetControlEvent, HeadsetInfo, HyperSpeedMode, LED_STATUS_QUERY, MIC_CUSTOM_EQ_QUERY,
+        MIC_PRESET_EQ_QUERY, MUTE_QUERY, MicPresetEq, REPORT_LEN, ROLLER_FUNCTION_QUERY,
+        RollerFunction, SET_ANC, SET_BT_CALL_ACTION, SET_EQ_ORDER_UPDATE, SET_HYPERSPEED_MODE,
+        SET_LED_STATUS, SET_MIC_CUSTOM_EQ, SET_MIC_PRESET_EQ, SET_ROLLER_FUNCTION,
+        SET_SIDETONE_ENABLE, SET_SIDETONE_VOLUME, SET_SILENCE_DETECTION, SET_SPEAKER_EQ_BAND,
+        SET_SPEAKER_EQ_ORDER, SIDETONE_QUERY, SILENCE_DETECTION_QUERY, SPEAKER_EQ_BAND_QUERY,
+        SPEAKER_EQ_ORDER_QUERY, SpeakerEqSlot, decode_anc_reply, decode_battery_reply,
+        decode_bt_call_action_reply, decode_control_event, decode_firmware_version_reply,
+        decode_headset_reply, decode_hyperspeed_mode_reply, decode_led_status_reply,
+        decode_mic_custom_eq_reply, decode_mic_preset_reply, decode_roller_function_reply,
+        decode_set_ack, decode_sidetone_reply, decode_silence_detection_reply,
+        decode_speaker_eq_band_reply, decode_speaker_eq_order_reply, encode_eq_bands,
+        headset_query, headset_query_with_arg, headset_set_packet,
     },
 };
 
@@ -89,6 +102,211 @@ pub fn read_xbox_receiver_controls() -> (Option<u8>, Option<bool>) {
         read(BALANCE_QUERY, 20),
         read(MUTE_QUERY, 1).map(|value| value == 1),
     )
+}
+
+/// Reads onboard firmware settings once over the Xbox receiver's HID interface.
+/// Leaves every headset setting unchanged. Missing or invalid replies stay `None`.
+pub fn read_xbox_receiver_headset_info() -> HeadsetInfo {
+    let mut info = HeadsetInfo::default();
+    let Ok(_probe) = PROBE_IN_PROGRESS.try_lock() else {
+        return info;
+    };
+    if !interface_paths(&GUID_DEVINTERFACE_USB_DEVICE, RECEIVER_USB)
+        .is_some_and(|receivers| receivers.len() == 1)
+    {
+        return info;
+    }
+    let Some(handle) = open_control() else {
+        return info;
+    };
+    info.firmware_version = query(
+        &handle,
+        FIRMWARE_VERSION_QUERY,
+        decode_firmware_version_reply,
+    );
+    info.anc = query(&handle, ANC_QUERY, decode_anc_reply);
+    info.sidetone = query(&handle, SIDETONE_QUERY, decode_sidetone_reply);
+    info.auto_power_off_minutes = query(
+        &handle,
+        SILENCE_DETECTION_QUERY,
+        decode_silence_detection_reply,
+    );
+    info.hyperspeed_mode = query(&handle, HYPERSPEED_MODE_QUERY, decode_hyperspeed_mode_reply);
+    info.mic_preset_eq = query(&handle, MIC_PRESET_EQ_QUERY, decode_mic_preset_reply);
+    info.mic_custom_eq = query(&handle, MIC_CUSTOM_EQ_QUERY, decode_mic_custom_eq_reply);
+    info.led_status = query(&handle, LED_STATUS_QUERY, decode_led_status_reply);
+    info.roller_function = query(&handle, ROLLER_FUNCTION_QUERY, decode_roller_function_reply);
+    info.bt_call_action = query(&handle, BT_CALL_ACTION_QUERY, decode_bt_call_action_reply);
+    read_speaker_eq_slots(&handle, &mut info);
+    info
+}
+
+fn read_speaker_eq_slots(handle: &OwnedHandle, info: &mut HeadsetInfo) {
+    info.speaker_eq_slots.clear();
+    for slot in 0..9u8 {
+        let Some(mut entry) = query_with_arg(
+            handle,
+            SPEAKER_EQ_ORDER_QUERY,
+            slot,
+            decode_speaker_eq_order_reply,
+        ) else {
+            break;
+        };
+        if entry.enabled {
+            entry.bands = query_with_arg(handle, SPEAKER_EQ_BAND_QUERY, entry.index, |reply| {
+                decode_speaker_eq_band_reply(reply, entry.index)
+            });
+        }
+        info.speaker_eq_slots.push(entry);
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum HeadsetSettingWrite {
+    Sidetone(u8),
+    MicPresetEq(MicPresetEq),
+    MicCustomEq([i8; EQ_BAND_COUNT]),
+    SpeakerEqSlot {
+        slot: SpeakerEqSlot,
+        bands: [i8; EQ_BAND_COUNT],
+        custom: bool,
+    },
+    Anc(AncState),
+    AutoPowerOff(u8),
+    HyperSpeed(HyperSpeedMode),
+    LedStatus(u8),
+    RollerFunction(RollerFunction),
+    BtCallAction(BtCallAction),
+}
+
+/// Applies one verified firmware setting to the Xbox receiver and immediately
+/// reads back the updated state. Fails without retrying if the probe lock is
+/// busy, the receiver is missing/ambiguous, or the headset rejects the write.
+pub fn write_xbox_receiver_setting(setting: HeadsetSettingWrite) -> Result<HeadsetInfo, String> {
+    let _probe = PROBE_IN_PROGRESS
+        .try_lock()
+        .map_err(|_| "Receiver is busy with another check. Try again in a moment.".to_string())?;
+    if !interface_paths(&GUID_DEVINTERFACE_USB_DEVICE, RECEIVER_USB)
+        .is_some_and(|receivers| receivers.len() == 1)
+    {
+        return Err("No unique Xbox receiver is present.".into());
+    }
+    let handle = open_control().ok_or("Could not open the Xbox receiver HID interface.")?;
+    let send = |cmd, payload: &[u8]| {
+        let packet = headset_set_packet(cmd, payload).ok_or("Invalid setting payload.")?;
+        query_packet(&handle, packet, |reply| decode_set_ack(reply, cmd))
+            .ok_or_else(|| "Headset did not acknowledge the setting change.".to_string())
+    };
+    let mut info = HeadsetInfo::default();
+    match setting {
+        HeadsetSettingWrite::Sidetone(level) => {
+            if level > 15 {
+                return Err("Sidetone level must be between 0 and 15.".into());
+            }
+            send(SET_SIDETONE_ENABLE, &[u8::from(level > 0)])?;
+            send(SET_SIDETONE_VOLUME, &[level])?;
+            info.sidetone = query(&handle, SIDETONE_QUERY, decode_sidetone_reply);
+        }
+        HeadsetSettingWrite::MicPresetEq(preset) => {
+            let code = preset
+                .code()
+                .ok_or("Unsupported mic EQ preset for writing.")?;
+            send(SET_MIC_PRESET_EQ, &[code])?;
+            info.mic_preset_eq = query(&handle, MIC_PRESET_EQ_QUERY, decode_mic_preset_reply);
+            info.mic_custom_eq = query(&handle, MIC_CUSTOM_EQ_QUERY, decode_mic_custom_eq_reply);
+        }
+        HeadsetSettingWrite::MicCustomEq(bands) => {
+            let encoded =
+                encode_eq_bands(&bands).ok_or("EQ bands must be within -12 to +12 dB.")?;
+            send(SET_MIC_CUSTOM_EQ, &encoded)?;
+            info.mic_preset_eq = query(&handle, MIC_PRESET_EQ_QUERY, decode_mic_preset_reply);
+            info.mic_custom_eq = query(&handle, MIC_CUSTOM_EQ_QUERY, decode_mic_custom_eq_reply);
+        }
+        HeadsetSettingWrite::SpeakerEqSlot {
+            slot,
+            bands,
+            custom,
+        } => {
+            let encoded =
+                encode_eq_bands(&bands).ok_or("EQ bands must be within -12 to +12 dB.")?;
+            let mut band_payload = [0u8; EQ_BAND_COUNT + 1];
+            band_payload[0] = slot.index;
+            band_payload[1..].copy_from_slice(&encoded);
+            let order_payload = [
+                slot.index,
+                slot.voice_prompt_index,
+                u8::from(slot.enabled),
+                1,
+                slot.cloud_eq_id,
+                u8::from(custom),
+            ];
+            send(SET_EQ_ORDER_UPDATE, &[1])?;
+            let result = send(SET_SPEAKER_EQ_BAND, &band_payload)
+                .and_then(|()| send(SET_SPEAKER_EQ_ORDER, &order_payload));
+            let stop_result = send(SET_EQ_ORDER_UPDATE, &[0]);
+            result?;
+            stop_result?;
+            read_speaker_eq_slots(&handle, &mut info);
+        }
+        HeadsetSettingWrite::Anc(state) => {
+            let code = state
+                .mode
+                .code()
+                .ok_or("Unsupported ANC mode for writing.")?;
+            if state.level > 4 {
+                return Err("ANC level must be between 0 and 4.".into());
+            }
+            let level = if state.mode == AncMode::Off {
+                state.level
+            } else {
+                state.level.clamp(1, 4)
+            };
+            send(SET_ANC, &[code, level])?;
+            info.anc = query(&handle, ANC_QUERY, decode_anc_reply);
+        }
+        HeadsetSettingWrite::AutoPowerOff(minutes) => {
+            if minutes == 0xff {
+                return Err("Invalid auto power-off period.".into());
+            }
+            send(SET_SILENCE_DETECTION, &[minutes])?;
+            info.auto_power_off_minutes = query(
+                &handle,
+                SILENCE_DETECTION_QUERY,
+                decode_silence_detection_reply,
+            );
+        }
+        HeadsetSettingWrite::HyperSpeed(mode) => {
+            let code = mode
+                .code()
+                .ok_or("Unsupported HyperSpeed mode for writing.")?;
+            send(SET_HYPERSPEED_MODE, &[code])?;
+            info.hyperspeed_mode =
+                query(&handle, HYPERSPEED_MODE_QUERY, decode_hyperspeed_mode_reply);
+        }
+        HeadsetSettingWrite::LedStatus(status) => {
+            if status > 2 {
+                return Err("LED status must be between 0 and 2.".into());
+            }
+            send(SET_LED_STATUS, &[status])?;
+            info.led_status = query(&handle, LED_STATUS_QUERY, decode_led_status_reply);
+        }
+        HeadsetSettingWrite::RollerFunction(function) => {
+            let code = function
+                .code()
+                .ok_or("Unsupported roller function for writing.")?;
+            send(SET_ROLLER_FUNCTION, &[code])?;
+            info.roller_function =
+                query(&handle, ROLLER_FUNCTION_QUERY, decode_roller_function_reply);
+        }
+        HeadsetSettingWrite::BtCallAction(action) => {
+            let code = action
+                .code()
+                .ok_or("Unsupported Bluetooth call action for writing.")?;
+            send(SET_BT_CALL_ACTION, &[code])?;
+            info.bt_call_action = query(&handle, BT_CALL_ACTION_QUERY, decode_bt_call_action_reply);
+        }
+    }
+    Ok(info)
 }
 
 fn open_control() -> Option<OwnedHandle> {
@@ -275,9 +493,25 @@ fn has_control_caps(handle: &OwnedHandle) -> Option<bool> {
 }
 
 fn query<T>(handle: &OwnedHandle, command: u8, decode: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
+    query_packet(handle, headset_query(command), decode)
+}
+
+fn query_with_arg<T>(
+    handle: &OwnedHandle,
+    command: u8,
+    arg: u8,
+    decode: impl Fn(&[u8]) -> Option<T>,
+) -> Option<T> {
+    query_packet(handle, headset_query_with_arg(command, arg), decode)
+}
+
+fn query_packet<T>(
+    handle: &OwnedHandle,
+    request: [u8; REPORT_LEN],
+    decode: impl Fn(&[u8]) -> Option<T>,
+) -> Option<T> {
     let wall_started = SystemTime::now();
     let started = Instant::now();
-    let request = headset_query(command);
     let input_event = OwnedHandle::io_event()?;
     let output_event = OwnedHandle::io_event()?;
     // The receiver uses a fixed transaction byte in replies. Clear queued input
@@ -410,8 +644,12 @@ impl Drop for OwnedHandle {
     }
 }
 mod playback;
-pub use playback::{EndpointControls, EndpointReading, read_endpoint_controls, read_playback};
+pub use playback::{
+    EndpointControls, EndpointReading, read_endpoint_controls, read_playback, set_capture_mic_mute,
+    set_capture_mic_volume,
+};
 mod policy;
 pub use policy::apply_changes;
 pub mod desktop;
 pub mod notifications;
+pub mod thx;

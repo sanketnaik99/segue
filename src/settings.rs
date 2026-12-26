@@ -19,6 +19,7 @@ fn reveal(
     .into_any_element()
 }
 use headset_switcher::Device;
+mod mic_headset;
 mod picker;
 pub use picker::Picker;
 
@@ -27,6 +28,8 @@ pub enum Panel {
     #[default]
     Outputs,
     Roles,
+    Microphone,
+    Headset,
     Preferences,
 }
 
@@ -205,6 +208,8 @@ impl Preview {
         for (id, title, panel) in [
             ("outputs", "Audio outputs", Panel::Outputs),
             ("roles", "Output details", Panel::Roles),
+            ("microphone", "Microphone", Panel::Microphone),
+            ("headset", "Headset", Panel::Headset),
             ("prefs", "Preferences", Panel::Preferences),
         ] {
             rail = rail.child(
@@ -230,18 +235,37 @@ impl Preview {
             Some(ConnectionState::Unknown) => "Link unknown",
             None => "Checking devices",
         };
+        let firmware = self
+            .headset_info
+            .firmware_version
+            .as_ref()
+            .map(|ver| format!("FW {ver}"));
         rail = rail
             .child(div().flex_1())
             .child(img(raster("headset", 144., window)).w_full().h(px(144.)))
-            .child(div().text_center().text_sm().child(status));
+            .child(div().text_center().text_sm().child(status))
+            .when_some(firmware, |rail, ver| {
+                rail.child(
+                    div()
+                        .text_center()
+                        .text_xs()
+                        .text_color(rgb(SAGE))
+                        .child(ver),
+                )
+            });
         let page = div()
             .id(("settings-page", self.panel as usize))
             .flex_1()
             .min_w_0()
             .overflow_y_scroll()
             .p_6();
+        let link = data.map(|(_, l)| *l);
         let body = if self.panel == Panel::Preferences {
             self.preferences(cx)
+        } else if self.panel == Panel::Microphone {
+            self.microphone_page(link, cx)
+        } else if self.panel == Panel::Headset {
+            self.headset_page(link, cx)
         } else if let Some((p, link)) = data {
             let choices = self
                 .draft

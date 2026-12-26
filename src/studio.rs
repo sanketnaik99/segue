@@ -353,8 +353,92 @@ impl Preview {
         view.selected = ["0", "1", "2"].map(|id| Some(id.into()));
         view.monitor = Some(Default::default());
         view.headset_controls = (Some(10), Some(true));
+        view.apply_synthetic_device_details(false);
         view.update_simulated_playback();
         view
+    }
+
+    pub fn apply_synthetic_device_details(&mut self, thx_absent: bool) {
+        self.capture_mic = Some(headset_switcher::CaptureMicStatus {
+            name: "Microphone (BlackShark V3 Pro XBOX - Chat)".into(),
+            volume: 85,
+            muted: false,
+        });
+        self.thx_status = Some(if thx_absent {
+            headset_switcher::ThxStatus {
+                service_installed: false,
+                service_running: false,
+                mic: None,
+            }
+        } else {
+            headset_switcher::ThxStatus {
+                service_installed: true,
+                service_running: true,
+                mic: Some(headset_switcher::ThxMicSettings {
+                    noise_cancellation_enabled: true,
+                    noise_cancellation_level: 35,
+                    voice_clarity_enabled: false,
+                    voice_clarity_level: 55,
+                    volume_leveling_enabled: false,
+                    volume_leveling_level: 55,
+                    voice_gate_enabled: false,
+                    voice_gate_threshold_db: -55,
+                }),
+            }
+        });
+        self.headset_info = headset_switcher::HeadsetInfo {
+            firmware_version: Some("1.4.4.0".into()),
+            anc: Some(headset_switcher::AncState {
+                mode: headset_switcher::AncMode::Off,
+                level: 4,
+            }),
+            sidetone: Some(0),
+            auto_power_off_minutes: Some(15),
+            hyperspeed_mode: Some(headset_switcher::HyperSpeedMode::UltraLowLatency),
+            mic_preset_eq: Some(headset_switcher::MicPresetEq::Conference),
+            mic_custom_eq: Some([-4, -3, -2, -1, 0, 1, 2, 2, 1, 0]),
+            speaker_eq_slots: vec![
+                headset_switcher::SpeakerEqSlot {
+                    index: 0,
+                    voice_prompt_index: 0,
+                    enabled: true,
+                    active: true,
+                    cloud_eq_id: 0,
+                    custom: false,
+                    bands: Some([0; 10]),
+                },
+                headset_switcher::SpeakerEqSlot {
+                    index: 1,
+                    voice_prompt_index: 1,
+                    enabled: true,
+                    active: false,
+                    cloud_eq_id: 1,
+                    custom: false,
+                    bands: Some([2, 2, 4, 3, 1, -1, 2, 3, 2, 2]),
+                },
+                headset_switcher::SpeakerEqSlot {
+                    index: 2,
+                    voice_prompt_index: 3,
+                    enabled: true,
+                    active: false,
+                    cloud_eq_id: 3,
+                    custom: false,
+                    bands: Some([3, 3, 2, -1, -3, -2, 2, 3, 2, 2]),
+                },
+                headset_switcher::SpeakerEqSlot {
+                    index: 3,
+                    voice_prompt_index: 2,
+                    enabled: true,
+                    active: false,
+                    cloud_eq_id: 2,
+                    custom: false,
+                    bands: Some([2, 1, 0, 0, 1, -1, 0, 2, 2, 2]),
+                },
+            ],
+            led_status: Some(1),
+            roller_function: Some(headset_switcher::RollerFunction::GameChatBalance),
+            bt_call_action: Some(headset_switcher::BtCallAction::DoNothing),
+        };
     }
     fn simulate_link(&mut self, next: ConnectionState) {
         if !self.simulated {
@@ -520,7 +604,85 @@ impl Preview {
                             }),
                     )
                     .when(link == ConnectionState::Connected, |row| {
-                        row.child(self.headset_mic_status())
+                        let row = row.child(self.headset_mic_status());
+                        let row = if let Some(thx) = &self.thx_status {
+                            let (nc_text, nc_fg, nc_bg) = if !thx.active() {
+                                ("THX absent".to_string(), 0xe9c38b, 0x3a3020)
+                            } else if let Some(mic) = &thx.mic
+                                && mic.noise_cancellation_enabled
+                            {
+                                (
+                                    format!("NC {}%", mic.noise_cancellation_level),
+                                    0xb5d69b,
+                                    DEEP,
+                                )
+                            } else {
+                                ("NC off".to_string(), DUST, DEEP)
+                            };
+                            row.child(
+                                interactive(
+                                    action_row()
+                                        .id("studio-nc-status")
+                                        .role(gpui::Role::Button)
+                                        .aria_label(format!("Noise cancellation: {nc_text}"))
+                                        .flex_none()
+                                        .gap_1()
+                                        .px_2p5()
+                                        .py_1p5()
+                                        .rounded_full()
+                                        .bg(rgb(nc_bg))
+                                        .text_size(px(13.))
+                                        .text_color(rgb(nc_fg)),
+                                    DUST,
+                                )
+                                .hover(|s| s.bg(rgb(HUNTER)))
+                                .child(nc_text)
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.open_panel(settings::Panel::Microphone);
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                        } else {
+                            row
+                        };
+                        if let Some(anc) = self.headset_info.anc {
+                            let anc_text = if anc.mode == headset_switcher::AncMode::Off {
+                                "ANC Off".into()
+                            } else {
+                                format!("ANC L{}", anc.level)
+                            };
+                            row.child(
+                                interactive(
+                                    action_row()
+                                        .id("studio-anc-status")
+                                        .role(gpui::Role::Button)
+                                        .aria_label(format!(
+                                            "Active noise cancellation: {anc_text}"
+                                        ))
+                                        .flex_none()
+                                        .gap_1()
+                                        .px_2p5()
+                                        .py_1p5()
+                                        .rounded_full()
+                                        .bg(rgb(DEEP))
+                                        .text_size(px(13.))
+                                        .text_color(rgb(DUST)),
+                                    DUST,
+                                )
+                                .hover(|s| s.bg(rgb(HUNTER)))
+                                .child(anc_text)
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.open_panel(settings::Panel::Headset);
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                        } else {
+                            row
+                        }
                     }),
             );
         let label = |i: usize| {
@@ -580,6 +742,26 @@ impl Preview {
             ))
             .child(divider())
             .child(summary(MIC, "Voice calls", label(2)))
+            .when(width >= 760., |footer| {
+                footer
+                    .child(divider())
+                    .child(
+                        control(window, cx, "studio-mic-link", "Mic", None)
+                            .child("Mic")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_panel(settings::Panel::Microphone);
+                                cx.notify()
+                            })),
+                    )
+                    .child(
+                        control(window, cx, "studio-headset-link", "Headset", None)
+                            .child("Headset")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_panel(settings::Panel::Headset);
+                                cx.notify()
+                            })),
+                    )
+            })
             .child(divider())
             .child(
                 control(window, cx, "details", "Output details", None)
