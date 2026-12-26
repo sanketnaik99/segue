@@ -9,6 +9,16 @@ macro_rules! line_icon {
 pub(crate) const GEAR: &[u8] = line_icon!(
     r#"<path d="M10 2h4l.6 2.6 2.1 1.2 2.6-.7 2 3.5-1.9 1.9v3l1.9 1.9-2 3.5-2.6-.7-2.1 1.2L14 22h-4l-.6-2.6-2.1-1.2-2.6.7-2-3.5 1.9-1.9v-3L2.7 8.6l2-3.5 2.6.7 2.1-1.2Z"/><circle cx="12" cy="12" r="3.4"/>"#
 );
+pub(crate) const OVERVIEW: &[u8] =
+    line_icon!(r#"<path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/>"#);
+pub(crate) const OUTPUTS: &[u8] = line_icon!(r#"<path d="M3 7h17l-4-4m5 14H4l4 4"/>"#);
+pub(crate) const EQUALIZER: &[u8] =
+    line_icon!(r#"<path d="M4 9v6m4-10v14m4-17v20m4-16v12m4-9v6"/>"#);
+pub(crate) const HEADSET: &[u8] = line_icon!(
+    r#"<path d="M3 15V11a9 9 0 0 1 18 0v4M3 13h4v8H5q-2 0-2-2z M21 13h-4v8h2q2 0 2-2z"/>"#
+);
+#[cfg(windows)]
+pub(crate) const OVERLAY: &[u8] = line_icon!(r#"<path d="M3 4h18v15H3z M12 11h7v6h-7z"/>"#);
 const REFRESH: &[u8] = line_icon!(r#"<path d="M20 10a8 8 0 1 0-.9 6M20 4v6h-6"/>"#);
 pub(crate) const GAME: &[u8] = line_icon!(
     r#"<path d="M8 5h8q4 0 5 6l1 6q0 4-3.5 2L15 16H9l-3.5 3Q2 21 2 17l1-6q1-6 5-6Z M6 11h4 M8 9v4 M15 12h.2 M18 10h.2"/>"#
@@ -39,10 +49,6 @@ pub(crate) fn wireless_icon(link: ConnectionState) -> &'static [u8] {
         ConnectionState::Disconnected => OFFLINE,
         ConnectionState::Unknown => UNKNOWN,
     }
-}
-
-pub(super) fn divider() -> gpui::Div {
-    div().flex_none().w(px(1.)).h(px(24.)).bg(rgb(FERN))
 }
 
 pub(super) struct Hint(pub(super) String);
@@ -153,63 +159,45 @@ impl Preview {
             );
         }
         if !details {
-            actions = actions
-                .child(
-                    control(
-                        window,
-                        cx,
-                        "automatic",
-                        if automatic {
-                            "Stop automatic switching"
-                        } else {
-                            "Review outputs before enabling"
-                        },
-                        None,
-                    )
-                    .role(Role::Switch)
-                    .aria_label("Auto-switch")
-                    .aria_toggled(if automatic {
-                        Toggled::True
-                    } else {
-                        Toggled::False
-                    })
-                    .child("Auto-switch")
-                    .child(switch_track(t))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if this.automatic() {
-                            this.toggle(cx)
-                        } else {
-                            this.open_panel(settings::Panel::Outputs);
-                            cx.notify()
-                        }
-                    })),
-                )
-                .child(divider())
-                .child(
-                    control(window, cx, "settings", "Settings", None)
-                        .child(icon(GEAR, 22.))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.open_panel(settings::Panel::Outputs);
-                            cx.notify()
-                        })),
-                );
-        } else if can_return {
             actions = actions.child(
-                button(
-                    "overview",
-                    if self.draft.is_some() {
-                        "Discard changes"
+                control(
+                    window,
+                    cx,
+                    "automatic",
+                    if automatic {
+                        "Stop automatic switching"
                     } else {
-                        "Overview"
+                        "Review outputs before enabling"
                     },
+                    None,
                 )
+                .role(Role::Switch)
+                .aria_label("Auto-switch")
+                .aria_toggled(if automatic {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .child("Auto-switch")
+                .child(switch_track(t))
                 .on_click(cx.listener(|this, _, _, cx| {
+                    if this.automatic() {
+                        this.toggle(cx)
+                    } else {
+                        this.open_panel(settings::Panel::Outputs);
+                        cx.notify()
+                    }
+                })),
+            );
+        } else if can_return && self.draft.is_some() {
+            actions = actions.child(button("overview", "Discard changes").on_click(cx.listener(
+                |this, _, _, cx| {
                     this.details = false;
                     this.draft = None;
                     this.picker = None;
                     cx.notify()
-                })),
-            );
+                },
+            )));
         }
         actions
     }

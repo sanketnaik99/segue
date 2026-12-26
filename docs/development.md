@@ -32,13 +32,17 @@ The probe prints `Connected`, `Disconnected`, or `Unknown`. Append `-- --interac
 
 ## Studio preview
 
-The Studio preview starts with simulated Auto-switch on. Choose **Preview · Disconnect** to route to speakers, **Preview · Lose link** to pause switching and keep the speaker defaults, and **Preview · Connect** to route back to the headset. Turn Auto-switch off to see the link change while the playback defaults stay put. Use the gear to review settings or **Output details** to compare roles. This mode skips the tray, saved settings, Windows audio and sign-in registration.
+The Studio preview starts with simulated Auto-switch on. Choose **Preview · Disconnect** to route to speakers, **Preview · Lose link** to pause switching and keep the speaker defaults, and **Preview · Connect** to route back to the headset. Turn Auto-switch off to see the link change while the playback defaults stay put. Use the sidebar to review settings or compare roles in **Output details**. This mode skips the tray, saved settings, Windows audio and sign-in registration.
 
 ```powershell
 cargo run --locked -- --studio-preview
 
 # Try first-run setup with simulated devices and in-memory settings
-cargo run --locked -- --setup-preview
+cargo run --locked -- --setup-preview --theme=juniper
+
+# Inspect simulated hardware controls in two other themes
+cargo run --locked -- --mic-preview --theme=porcelain
+cargo run --locked -- --headset-preview --theme=carbon
 ```
 
 The speaker illustration depicts the PreSonus Eris 3.5. The live view uses the selected Windows device name. The artwork does not identify hardware.

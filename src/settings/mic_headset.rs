@@ -121,7 +121,7 @@ fn chip(label: impl Into<String>, selected: bool) -> Div {
         .child(label.into())
 }
 
-fn mini_toggle_card(title: &'static str, meta: String, enabled: bool) -> Div {
+fn enhancement_status(title: &'static str, meta: String, enabled: bool) -> Div {
     div()
         .flex_1()
         .min_w(px(140.))
@@ -144,7 +144,7 @@ fn mini_toggle_card(title: &'static str, meta: String, enabled: bool) -> Div {
                 )
                 .child(div().text_size(px(10.5)).text_color(rgb(SAGE)).child(meta)),
         )
-        .child(switch_track(if enabled { 1. } else { 0. }))
+        .child(caption().child(if enabled { "On" } else { "Off" }))
 }
 
 fn set_eq_band_draft(view: &mut Preview, is_mic: bool, band: usize, gain: i8) {
@@ -221,11 +221,105 @@ fn eq_gain_from_y(y: f32, height: f32, pad: f32) -> i8 {
     (12.0 - ratio * 24.0).round().clamp(-12.0, 12.0) as i8
 }
 
+type Bands = [i8; EQ_BAND_COUNT];
+
+#[derive(Default)]
+pub(crate) struct Comparison {
+    b_active: bool,
+    other: Option<Bands>,
+}
+
+impl Comparison {
+    fn swap(&mut self, current: Bands, original: Bands) -> Option<Bands> {
+        let next = self.other.replace(current).unwrap_or(original);
+        self.b_active = !self.b_active;
+        (next != original).then_some(next)
+    }
+}
+
+fn eq_link(mic: bool, cx: &mut Context<Preview>) -> Div {
+    action_row()
+        .py_3()
+        .child(icon(studio::controls::EQUALIZER, 19.).text_color(rgb(SAGE)))
+        .child(
+            button(
+                "edit-curve",
+                if mic {
+                    "Mic equalizer"
+                } else {
+                    "Speaker equalizer"
+                },
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.eq_mic = mic;
+                this.open_panel(Panel::Equalizer);
+                cx.notify();
+            })),
+        )
+}
+
+fn curve(values: Bands, pad: f32, mini: bool, ink: u32) -> impl IntoElement + gpui::Styled {
+    use gpui::{PathBuilder, linear_color_stop, linear_gradient, point};
+    gpui::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let width = f32::from(bounds.size.width);
+            let height = f32::from(bounds.size.height);
+            let step = width / EQ_BAND_COUNT as f32;
+            let pos = |i: usize| {
+                point(
+                    bounds.left() + px((i as f32 + 0.5) * step),
+                    bounds.top()
+                        + px(height / 2.
+                            - f32::from(values[i].clamp(-12, 12)) * (height / 2. - pad) / 12.),
+                )
+            };
+            for fill in [true, false] {
+                if fill && mini {
+                    continue;
+                }
+                let mut path = if fill {
+                    PathBuilder::fill()
+                } else {
+                    PathBuilder::stroke(px(if mini { 1.5 } else { 2.5 }))
+                };
+                path.move_to(pos(0));
+                for i in 1..EQ_BAND_COUNT {
+                    let a = pos(i - 1);
+                    let b = pos(i);
+                    let mid = (a.x + b.x) * 0.5;
+                    path.cubic_bezier_to(b, point(mid, a.y), point(mid, b.y));
+                }
+                if fill {
+                    path.line_to(point(pos(EQ_BAND_COUNT - 1).x, bounds.bottom()));
+                    path.line_to(point(pos(0).x, bounds.bottom()));
+                    path.close();
+                }
+                if let Ok(path) = path.build() {
+                    if fill {
+                        window.paint_path(
+                            path,
+                            linear_gradient(
+                                180.,
+                                linear_color_stop(rgb(ink).alpha(0.30), 0.),
+                                linear_color_stop(rgb(ink).alpha(0.), 1.),
+                            ),
+                        );
+                    } else {
+                        window.paint_path(path, rgb(ink));
+                    }
+                }
+            }
+        },
+    )
+}
+
 fn eq_chart(
     id_prefix: &'static str,
     bands: Option<&[i8; EQ_BAND_COUNT]>,
     selected_band: usize,
     dirty: bool,
+    active: bool,
     empty_message: &'static str,
     cx: &mut Context<Preview>,
 ) -> Div {
@@ -233,7 +327,7 @@ fn eq_chart(
         .mt_2p5()
         .p_3()
         .rounded_lg()
-        .bg(rgb(DEEP))
+        .bg(rgb(PINE))
         .border_1()
         .border_color(rgb(FERN));
     let Some(bands) = bands else {
@@ -384,12 +478,12 @@ fn eq_chart(
         );
     }
 
+    deck = deck.child(curve(*bands, pad, false, SAGE).absolute().inset_0());
     for (index, &gain) in bands.iter().enumerate() {
         let clamped = gain.clamp(-12, 12);
         let offset = f32::from(clamped) / 12.0 * usable_half;
         let thumb_y = center_y - offset;
-        let fill_top = thumb_y.min(center_y);
-        let fill_h = (thumb_y - center_y).abs();
+
         let is_selected = index == selected;
 
         let col = div()
@@ -401,8 +495,8 @@ fn eq_chart(
             .flex()
             .justify_center()
             .rounded_md()
-            .when(is_selected, |col| col.bg(rgb(PINE).alpha(0.55)))
-            .hover(|s| s.bg(rgb(HUNTER).alpha(0.45)))
+            .when(is_selected, |col| col.bg(rgb(SAGE).alpha(0.06)))
+            .hover(|s| s.bg(rgb(SAGE).alpha(0.10)))
             .on_scroll(cx.listener(move |this, event: &gpui::ScrollEvent, _, cx| {
                 let dy = f32::from(event.delta.pixel_delta(px(16.)).y);
                 let delta = if dy > 0.0 {
@@ -416,53 +510,23 @@ fn eq_chart(
                 cx.stop_propagation();
                 cx.notify();
             }))
-            // Recessed vertical fader track groove.
             .child(
                 div()
                     .absolute()
                     .top(px(pad))
                     .bottom(px(pad))
-                    .w(px(5.))
-                    .rounded_full()
-                    .bg(rgb(PINE))
-                    .border_1()
-                    .border_color(rgb(FERN).alpha(0.4)),
+                    .w(px(1.))
+                    .bg(rgb(DUST).alpha(0.08)),
             )
-            // Active gain fill growing from the 0 dB centerline.
-            .when(fill_h >= 1.0, |col| {
-                col.child(
-                    div()
-                        .absolute()
-                        .top(px(fill_top))
-                        .w(px(7.))
-                        .h(px(fill_h))
-                        .rounded_full()
-                        .bg(rgb(if is_selected {
-                            DUST
-                        } else if clamped > 0 {
-                            SAGE
-                        } else {
-                            FERN
-                        })),
-                )
-            })
-            // Tactile rounded fader thumb cap.
             .child(
                 div()
                     .absolute()
-                    .top(px(thumb_y - 5.0))
-                    .w(px(22.))
-                    .h(px(10.))
+                    .top(px(thumb_y - 6.))
+                    .size(px(12.))
                     .rounded_full()
-                    .border_1()
-                    .border_color(rgb(DEEP))
-                    .bg(rgb(if is_selected {
-                        DUST
-                    } else if clamped == 0 {
-                        SAGE
-                    } else {
-                        0xb5d69b
-                    })),
+                    .border_2()
+                    .border_color(rgb(SAGE))
+                    .bg(rgb(if is_selected { SAGE } else { DEEP })),
             );
         deck = deck.child(col);
     }
@@ -546,7 +610,7 @@ fn eq_chart(
                     div()
                         .text_size(px(10.5))
                         .text_color(rgb(SAGE))
-                        .child("Drag any slider · Scroll to fine-tune"),
+                        .child("Drag a point · Scroll to fine-tune"),
                 ),
         )
         .child(
@@ -638,7 +702,51 @@ fn eq_chart(
                 }),
         );
 
+    let idx = usize::from(is_mic);
+
+    let current = *bands;
+    let compare = action_row()
+        .mb_2()
+        .flex_wrap()
+        .child(caption().child("Compare drafts"))
+        .children([("A", false), ("B", true)].map(|(name, is_b)| {
+            chip_button(name, name, active == is_b).on_click(cx.listener(move |this, _, _, cx| {
+                if this.headset_write_busy || this.eq_comparisons[idx].b_active == is_b {
+                    return;
+                }
+                let original = if is_mic {
+                    this.headset_info.mic_custom_eq
+                } else {
+                    this.headset_info
+                        .active_speaker_eq()
+                        .and_then(|slot| slot.bands)
+                };
+                if let Some(original) = original {
+                    let draft = this.eq_comparisons[idx].swap(current, original);
+                    if is_mic {
+                        this.mic_eq_draft = draft
+                    } else {
+                        this.speaker_eq_draft = draft
+                    }
+                    cx.notify();
+                }
+            }))
+        }))
+        .child(
+            styled_button(
+                "copy-eq",
+                if active { "Copy to A" } else { "Copy to B" },
+                ButtonStyle::Quiet,
+            )
+            .py_1()
+            .text_xs()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.eq_comparisons[idx].other = Some(current);
+                cx.notify();
+            })),
+        );
     container
+        .child(compare)
         .child(div().flex().items_stretch().child(scale_col).child(deck))
         .child(labels)
         .child(editor)
@@ -675,18 +783,266 @@ fn page_footer(note: &'static str, busy: bool, cx: &mut Context<Preview>) -> Div
 }
 
 impl Preview {
-    pub(super) fn microphone_page(
+    pub(super) fn equalizer_page(
         &self,
         link: Option<ConnectionState>,
         cx: &mut Context<Self>,
     ) -> Div {
+        let connected = link == Some(ConnectionState::Connected);
+        let mut body = div()
+            .child(
+                action_row()
+                    .justify_between()
+                    .flex_wrap()
+                    .child(div().text_3xl().child("Equalizer"))
+                    .child(
+                        action_row().children([("Speaker", false), ("Mic", true)].map(
+                            |(label, mic)| {
+                                chip_button(label, label, self.eq_mic == mic).on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.eq_mic = mic;
+                                        this.eq_drag = None;
+                                        cx.notify()
+                                    },
+                                ))
+                            },
+                        )),
+                    ),
+            )
+            .child(caption().mt_2().mb_3().child(
+                "Presets switch immediately. Compare custom curves locally before applying EQ.",
+            ));
+        if !connected {
+            return body.child(page_footer(
+                "Connect your headset to read its equalizer.",
+                self.busy,
+                cx,
+            ));
+        }
+        if self.eq_mic {
+            let preset = self.headset_info.mic_preset_eq;
+            #[cfg(windows)]
+            let mic_preset_chips = action_row()
+                .flex_wrap()
+                .child(
+                    chip_button(
+                        "mic-preset-default",
+                        "Default",
+                        preset == Some(MicPresetEq::Default),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.apply_headset_setting(
+                            headset_switcher::HeadsetSettingWrite::MicPresetEq(
+                                MicPresetEq::Default,
+                            ),
+                            cx,
+                        );
+                    })),
+                )
+                .child(
+                    chip_button(
+                        "mic-preset-boost",
+                        "Mic boost",
+                        preset == Some(MicPresetEq::MicBoost),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.apply_headset_setting(
+                            headset_switcher::HeadsetSettingWrite::MicPresetEq(
+                                MicPresetEq::MicBoost,
+                            ),
+                            cx,
+                        );
+                    })),
+                )
+                .child(
+                    chip_button(
+                        "mic-preset-broadcast",
+                        "Broadcast",
+                        preset == Some(MicPresetEq::Broadcast),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.apply_headset_setting(
+                            headset_switcher::HeadsetSettingWrite::MicPresetEq(
+                                MicPresetEq::Broadcast,
+                            ),
+                            cx,
+                        );
+                    })),
+                )
+                .child(
+                    chip_button(
+                        "mic-preset-conference",
+                        "Conference",
+                        preset == Some(MicPresetEq::Conference),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.apply_headset_setting(
+                            headset_switcher::HeadsetSettingWrite::MicPresetEq(
+                                MicPresetEq::Conference,
+                            ),
+                            cx,
+                        );
+                    })),
+                )
+                .when(matches!(preset, Some(MicPresetEq::Unknown(_))), |row| {
+                    row.child(chip("Custom", true))
+                });
+            #[cfg(not(windows))]
+            let mic_preset_chips = action_row()
+                .flex_wrap()
+                .child(chip("Default", preset == Some(MicPresetEq::Default)))
+                .child(chip("Mic boost", preset == Some(MicPresetEq::MicBoost)))
+                .child(chip("Broadcast", preset == Some(MicPresetEq::Broadcast)))
+                .child(chip("Conference", preset == Some(MicPresetEq::Conference)))
+                .when(matches!(preset, Some(MicPresetEq::Unknown(_))), |row| {
+                    row.child(chip("Custom", true))
+                });
+            let mic_bands = self.mic_eq_draft.or(self.headset_info.mic_custom_eq);
+            let mic_dirty = self.mic_eq_draft.is_some();
+            let eq_section = div()
+                .py_3()
+                .border_t_1()
+                .border_color(rgb(FERN))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(section_header(
+                            "Mic equalizer",
+                            ("Onboard firmware", BadgeTone::Firmware),
+                        ))
+                        .child(mic_preset_chips),
+                )
+                .child(eq_chart(
+                    "mic",
+                    mic_bands.as_ref(),
+                    self.mic_eq_band,
+                    mic_dirty,
+                    self.eq_comparisons[1].b_active,
+                    if connected {
+                        "Click Read from headset to load the onboard 10-band mic EQ."
+                    } else {
+                        "Connect the headset to read onboard mic EQ settings."
+                    },
+                    cx,
+                ));
+
+            body = body.child(eq_section);
+        } else {
+            // Speaker EQ
+            let active_slot = self.headset_info.active_speaker_eq().cloned();
+            let mut slot_chips = action_row().flex_wrap();
+            for slot in self
+                .headset_info
+                .speaker_eq_slots
+                .iter()
+                .filter(|slot| slot.enabled)
+            {
+                #[cfg(windows)]
+                {
+                    let slot_copy = slot.clone();
+                    let label = slot.label();
+                    let active = slot.active;
+                    slot_chips = slot_chips.child(
+                        interactive(
+                            control_frame(("speaker-slot", usize::from(slot.index)))
+                                .px_2p5()
+                                .py_1()
+                                .border_color(rgb(if active { SAGE } else { FERN }))
+                                .bg(rgb(if active { SAGE } else { HUNTER }))
+                                .text_xs()
+                                .font_weight(if active {
+                                    gpui::FontWeight::SEMIBOLD
+                                } else {
+                                    gpui::FontWeight::NORMAL
+                                })
+                                .text_color(rgb(if active { DEEP } else { DUST })),
+                            DUST,
+                        )
+                        .role(gpui::Role::Button)
+                        .aria_label(label.clone())
+                        .tab_index(0)
+                        .hover(|s| s.opacity(0.9))
+                        .child(label)
+                        .when_some(slot.bands, |d, bands| {
+                            d.child(
+                                curve(bands, 1., true, if active { DEEP } else { SAGE })
+                                    .w(px(94.))
+                                    .h(px(28.)),
+                            )
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let bands = slot_copy.bands.unwrap_or([0; EQ_BAND_COUNT]);
+                            this.apply_headset_setting(
+                                headset_switcher::HeadsetSettingWrite::SpeakerEqSlot {
+                                    slot: slot_copy.clone(),
+                                    bands,
+                                    custom: slot_copy.custom,
+                                },
+                                cx,
+                            );
+                        })),
+                    );
+                }
+                #[cfg(not(windows))]
+                {
+                    slot_chips = slot_chips.child(chip(slot.label(), slot.active));
+                }
+            }
+            if self.headset_info.speaker_eq_slots.is_empty() {
+                slot_chips =
+                    slot_chips.child(chip(if connected { "Unread" } else { "Offline" }, false));
+            }
+            let spk_bands = self
+                .speaker_eq_draft
+                .or_else(|| active_slot.as_ref().and_then(|slot| slot.bands));
+            let spk_dirty = self.speaker_eq_draft.is_some();
+            body = body.child(
+                div()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(rgb(FERN))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(section_header(
+                                "Speaker equalizer",
+                                ("Onboard firmware", BadgeTone::Firmware),
+                            ))
+                            .child(slot_chips),
+                    )
+                    .child(eq_chart(
+                        "spk",
+                        spk_bands.as_ref(),
+                        self.speaker_eq_band,
+                        spk_dirty,
+                        self.eq_comparisons[0].b_active,
+                        if connected {
+                            "Click Read from headset to load the active speaker EQ curve."
+                        } else {
+                            "Connect the headset to read onboard speaker EQ slots."
+                        },
+                        cx,
+                    )),
+            );
+        }
+        body.children(self.headset_write_error.clone())
+            .child(page_footer(
+                "Gain in dB · Frequency in Hz",
+                self.busy || self.headset_write_busy,
+                cx,
+            ))
+    }
+    pub(super) fn microphone_page(&self, cx: &mut Context<Self>) -> Div {
         let physical_muted = self.headset_controls.1;
         let (mute_label, mute_fg, mute_bg) = match physical_muted {
             Some(true) => ("Mic muted (headset)", 0xffb4ac, 0x553431),
             Some(false) => ("Mic live", 0xb5d69b, HUNTER),
             None => ("Mic mute unknown", DUST, DEEP),
         };
-        let connected = link == Some(ConnectionState::Connected);
 
         let mut body = div().child(
             div()
@@ -841,9 +1197,10 @@ impl Preview {
                                 .flex_wrap()
                                 .gap_3()
                                 .child(
-                                    div().text_xs().text_color(rgb(SAGE)).child(
-                                        "Runs in the Windows audio engine (survives uninstalling Synapse).",
-                                    ),
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(SAGE))
+                                        .child("THX settings are read-only in Segue."),
                                 )
                                 .child(
                                     action_row()
@@ -851,11 +1208,13 @@ impl Preview {
                                             mic.noise_cancellation_level,
                                             mic.noise_cancellation_enabled,
                                         ))
-                                        .child(switch_track(if mic.noise_cancellation_enabled {
-                                            1.
-                                        } else {
-                                            0.
-                                        })),
+                                        .child(caption().child(
+                                            if mic.noise_cancellation_enabled {
+                                                "On"
+                                            } else {
+                                                "Off"
+                                            },
+                                        )),
                                 ),
                         )
                         .child(
@@ -864,17 +1223,17 @@ impl Preview {
                                 .flex()
                                 .flex_wrap()
                                 .gap_2()
-                                .child(mini_toggle_card(
+                                .child(enhancement_status(
                                     "Voice clarity",
                                     format!("Saved {}%", mic.voice_clarity_level),
                                     mic.voice_clarity_enabled,
                                 ))
-                                .child(mini_toggle_card(
+                                .child(enhancement_status(
                                     "Vol. leveling",
                                     format!("Saved {}%", mic.volume_leveling_level),
                                     mic.volume_leveling_enabled,
                                 ))
-                                .child(mini_toggle_card(
+                                .child(enhancement_status(
                                     "Voice gate",
                                     format!("Saved {} dB", mic.voice_gate_threshold_db),
                                     mic.voice_gate_enabled,
@@ -899,113 +1258,14 @@ impl Preview {
                         .text_xs()
                         .text_color(rgb(0xe9c38b))
                         .child(
-                            "THX Spatial Audio service isn't running or installed. Software mic noise cancellation is inactive. Segue never bundles THX—consider Equalizer APO with DeepFilterNet/RNNoise or app-level suppression.",
+                            "THX Spatial Audio is unavailable. Software mic noise cancellation is inactive.",
                         ),
                 );
             }
         }
         body = body.child(thx_section);
 
-        // Layer 3: Onboard firmware mic EQ + sidetone
-        let preset = self.headset_info.mic_preset_eq;
-        #[cfg(windows)]
-        let mic_preset_chips = action_row()
-            .flex_wrap()
-            .child(
-                chip_button(
-                    "mic-preset-default",
-                    "Default",
-                    preset == Some(MicPresetEq::Default),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.apply_headset_setting(
-                        headset_switcher::HeadsetSettingWrite::MicPresetEq(MicPresetEq::Default),
-                        cx,
-                    );
-                })),
-            )
-            .child(
-                chip_button(
-                    "mic-preset-boost",
-                    "Mic boost",
-                    preset == Some(MicPresetEq::MicBoost),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.apply_headset_setting(
-                        headset_switcher::HeadsetSettingWrite::MicPresetEq(MicPresetEq::MicBoost),
-                        cx,
-                    );
-                })),
-            )
-            .child(
-                chip_button(
-                    "mic-preset-broadcast",
-                    "Broadcast",
-                    preset == Some(MicPresetEq::Broadcast),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.apply_headset_setting(
-                        headset_switcher::HeadsetSettingWrite::MicPresetEq(MicPresetEq::Broadcast),
-                        cx,
-                    );
-                })),
-            )
-            .child(
-                chip_button(
-                    "mic-preset-conference",
-                    "Conference",
-                    preset == Some(MicPresetEq::Conference),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.apply_headset_setting(
-                        headset_switcher::HeadsetSettingWrite::MicPresetEq(MicPresetEq::Conference),
-                        cx,
-                    );
-                })),
-            )
-            .when(matches!(preset, Some(MicPresetEq::Unknown(_))), |row| {
-                row.child(chip("Custom", true))
-            });
-        #[cfg(not(windows))]
-        let mic_preset_chips = action_row()
-            .flex_wrap()
-            .child(chip("Default", preset == Some(MicPresetEq::Default)))
-            .child(chip("Mic boost", preset == Some(MicPresetEq::MicBoost)))
-            .child(chip("Broadcast", preset == Some(MicPresetEq::Broadcast)))
-            .child(chip("Conference", preset == Some(MicPresetEq::Conference)))
-            .when(matches!(preset, Some(MicPresetEq::Unknown(_))), |row| {
-                row.child(chip("Custom", true))
-            });
-        let mic_bands = self.mic_eq_draft.or(self.headset_info.mic_custom_eq);
-        let mic_dirty = self.mic_eq_draft.is_some();
-        let eq_section = div()
-            .py_3()
-            .border_t_1()
-            .border_color(rgb(FERN))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(section_header(
-                        "Mic equalizer",
-                        ("Onboard firmware", BadgeTone::Firmware),
-                    ))
-                    .child(mic_preset_chips),
-            )
-            .child(eq_chart(
-                "mic",
-                mic_bands.as_ref(),
-                self.mic_eq_band,
-                mic_dirty,
-                if connected {
-                    "Click Read from headset to load the onboard 10-band mic EQ."
-                } else {
-                    "Connect the headset to read onboard mic EQ settings."
-                },
-                cx,
-            ));
-        body = body.child(eq_section);
+        body = body.child(eq_link(true, cx));
 
         let sidetone = self.headset_info.sidetone;
         #[cfg(windows)]
@@ -1118,7 +1378,7 @@ impl Preview {
         });
 
         body.child(page_footer(
-            "Mic preset & sidetone write straight to the headset with readback.",
+            "Sidetone changes are saved on the headset.",
             self.busy || self.headset_write_busy,
             cx,
         ))
@@ -1127,103 +1387,41 @@ impl Preview {
     pub(super) fn headset_page(
         &self,
         link: Option<ConnectionState>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let connected = link == Some(ConnectionState::Connected);
-        let mut body = div().child(heading(
-            "Headset",
-            "Onboard BlackShark V3 Pro settings read over the 2.4 GHz receiver without Razer Synapse.",
-        ));
-
-        // Speaker EQ
-        let active_slot = self.headset_info.active_speaker_eq().cloned();
-        let mut slot_chips = action_row().flex_wrap();
-        for slot in self
-            .headset_info
-            .speaker_eq_slots
-            .iter()
-            .filter(|slot| slot.enabled)
-        {
-            #[cfg(windows)]
-            {
-                let slot_copy = slot.clone();
-                let label = slot.label();
-                let active = slot.active;
-                slot_chips = slot_chips.child(
-                    interactive(
-                        control_frame(("speaker-slot", usize::from(slot.index)))
-                            .px_2p5()
-                            .py_1()
-                            .border_color(rgb(if active { SAGE } else { FERN }))
-                            .bg(rgb(if active { SAGE } else { HUNTER }))
-                            .text_xs()
-                            .font_weight(if active {
-                                gpui::FontWeight::SEMIBOLD
-                            } else {
-                                gpui::FontWeight::NORMAL
-                            })
-                            .text_color(rgb(if active { DEEP } else { DUST })),
-                        DUST,
-                    )
-                    .role(gpui::Role::Button)
-                    .aria_label(label.clone())
-                    .tab_index(0)
-                    .hover(|s| s.opacity(0.9))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let bands = slot_copy.bands.unwrap_or([0; EQ_BAND_COUNT]);
-                        this.apply_headset_setting(
-                            headset_switcher::HeadsetSettingWrite::SpeakerEqSlot {
-                                slot: slot_copy.clone(),
-                                bands,
-                                custom: slot_copy.custom,
-                            },
-                            cx,
-                        );
-                    })),
-                );
-            }
-            #[cfg(not(windows))]
-            {
-                slot_chips = slot_chips.child(chip(slot.label(), slot.active));
-            }
-        }
-        if self.headset_info.speaker_eq_slots.is_empty() {
-            slot_chips =
-                slot_chips.child(chip(if connected { "Unread" } else { "Offline" }, false));
-        }
-        let spk_bands = self
-            .speaker_eq_draft
-            .or_else(|| active_slot.as_ref().and_then(|slot| slot.bands));
-        let spk_dirty = self.speaker_eq_draft.is_some();
-        body = body.child(
+        let mut body = div().child(
             div()
+                .rounded_xl()
+                .bg(rgb(PINE))
+                .px_5()
                 .py_3()
-                .border_t_1()
-                .border_color(rgb(FERN))
+                .flex()
+                .items_center()
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(section_header(
-                            "Speaker equalizer",
-                            ("Onboard firmware", BadgeTone::Firmware),
-                        ))
-                        .child(slot_chips),
+                        .flex_1()
+                        .child(caption().text_color(rgb(SAGE)).child("HEADSET"))
+                        .child(
+                            div()
+                                .text_2xl()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child("BlackShark V3 Pro"),
+                        )
+                        .child(caption().child(if connected {
+                            "Connected via 2.4 GHz receiver"
+                        } else {
+                            "Headset unavailable"
+                        }))
+                        .child(eq_link(false, cx)),
                 )
-                .child(eq_chart(
-                    "spk",
-                    spk_bands.as_ref(),
-                    self.speaker_eq_band,
-                    spk_dirty,
-                    if connected {
-                        "Click Read from headset to load the active speaker EQ curve."
-                    } else {
-                        "Connect the headset to read onboard speaker EQ slots."
-                    },
-                    cx,
-                )),
+                .when(!self.appearance.hide_art, |d| {
+                    d.child(
+                        gpui::img(raster("headset", 146., window))
+                            .size(px(if self.appearance.compact { 104. } else { 144. })),
+                    )
+                }),
         );
 
         // ANC
@@ -1670,6 +1868,17 @@ impl Preview {
 #[cfg(test)]
 mod eq_tests {
     use super::*;
+
+    #[test]
+    fn comparing_drafts_keeps_both_curves_and_marks_original_clean() {
+        let mut comparison = Comparison::default();
+        let original = [0; EQ_BAND_COUNT];
+        let a = [2; EQ_BAND_COUNT];
+        let b = [-3; EQ_BAND_COUNT];
+        assert_eq!(comparison.swap(a, original), None);
+        assert_eq!(comparison.swap(b, original), Some(a));
+        assert_eq!(comparison.swap(a, original), Some(b));
+    }
 
     #[test]
     fn maps_pointer_coordinates_to_expected_band_and_gain() {

@@ -305,3 +305,10 @@ pub fn tray_position(x: i32, y: i32) -> Option<(u64, f32, f32)> {
         )
     })
 }
+
+pub fn transparency_enabled() -> bool {
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_value::<u32, _>("EnableTransparency"))
+        .is_ok_and(|enabled| enabled == 1)
+}

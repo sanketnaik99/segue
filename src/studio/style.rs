@@ -192,7 +192,21 @@ pub(crate) fn device_option(
 pub(crate) const SCRIM: u32 = 0x071711;
 
 pub(crate) fn rgb(color: u32) -> gpui::Rgba {
+    use super::Theme;
+    let theme = Theme::active();
+    if color == 0xe9c38b || color == 0xffb4ac {
+        let warning = match theme {
+            Theme::Nightfall => 0xffb58f,
+            Theme::Juniper => 0xffba91,
+            Theme::Porcelain => 0xa33719,
+            Theme::Carbon => 0xffac94,
+            _ => color,
+        };
+        return gpui::rgb(warning);
+    }
     let index = match color {
+        0xb5d69b | 0x91a39a if theme == Theme::Porcelain => 2,
+        0x553431 | 0x453520 | 0x3a3020 if theme == Theme::Porcelain => return gpui::rgb(0xffe5da),
         DEEP => 0,
         PINE => 1,
         SAGE => 2,
@@ -203,5 +217,5 @@ pub(crate) fn rgb(color: u32) -> gpui::Rgba {
         SCRIM => 7,
         _ => return gpui::rgb(color),
     };
-    gpui::rgb(super::Theme::active().colors()[index])
+    gpui::rgb(theme.colors()[index])
 }

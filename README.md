@@ -1,65 +1,85 @@
 # Segue
 
-Segue is a Windows app that switches playback between your **Razer BlackShark V3 Pro for Xbox** and your speakers. It checks the headset’s wireless link because Windows can still list both headset outputs as available after the headset powers off.
+Segue is a Windows audio control center for the **Razer BlackShark V3 Pro for Xbox**. Turn on your headset to move games and calls to their separate outputs. Turn it off to return both to your speakers. Segue checks the wireless link because Windows can still list both headset outputs as available when the headset is off.
 
-![Segue Studio shows the connected headset, Game and Chat outputs, a balance meter, and the mic mute badge](docs/screenshots/studio-headset.jpg)
+![Overview in Nightfall showing headset playback, Game and Chat outputs, balance and the physical mute state](docs/screenshots/studio-headset.jpg)
+
+## Get started
+
+1. Download [Segue.exe from the latest release](https://github.com/sanketnaik99/segue/releases/latest) and keep it in a permanent folder. To run the current source, see [Development](docs/development.md).
+2. Connect the Xbox model’s 2.4 GHz USB receiver and open **Outputs**. Review the suggested Game and Chat devices and choose your speakers. Segue only suggests unique matches.
+3. Check **Output details** to compare current and proposed defaults. **Save only** keeps your Windows defaults. **Save & enable auto-switch** applies the route and starts monitoring.
+
+| Choose speakers in Juniper | Compare all three Windows roles |
+| --- | --- |
+| ![Speaker picker with the two assigned headset outputs marked](docs/screenshots/choose-fallback-speakers.jpg) | ![Current and proposed Console, Multimedia and Communications outputs](docs/screenshots/compare-playback-defaults.jpg) |
 
 ## Automatic playback switching
 
-| Headset state | Games, system sounds, music, and video | Voice calls |
+| Wireless link | Games and media · Console and Multimedia | Voice calls · Communications |
 | --- | --- | --- |
 | Connected | Game | Chat |
 | Powered off or disconnected | Speakers | Speakers |
+| Unknown | Keep current defaults | Keep current defaults |
 
-- Choose your Game, Chat, and fallback speaker outputs. Segue suggests Game and Chat when it finds a unique match. **Output details** compares the current and proposed Console, Multimedia, and Communications defaults before you enable switching.
-- Studio shows the current Windows playback destination and the wireless link separately. Use **Refresh** to take a new reading. With **Auto-switch** enabled, Segue checks the headset every three seconds, refreshes playback information when Windows reports changes, and checks the headset again after resume.
-- If the wireless state is unknown or a required output is missing or ambiguous, Segue pauses and keeps the current Windows defaults. Choose **Check outputs** to review the setup. A manual Windows default change alone leaves your new defaults in place.
+**Overview** shows actual Windows playback separately from headset connectivity. If a required device is missing or ambiguous, switching pauses and Windows keeps its defaults. Choose **Check outputs** to review the assignments.
 
-| Speaker fallback | Paused switching |
+| Headset powered off | Wireless link unknown |
 | --- | --- |
-| ![Studio shows speakers as the Windows default after the headset disconnects](docs/screenshots/studio-speakers.jpg) | ![Studio keeps playback on speakers while the wireless link is unknown](docs/screenshots/studio-paused.jpg) |
+| ![Speakers handling games and calls](docs/screenshots/studio-speakers.jpg) | ![Switching paused with speaker defaults preserved](docs/screenshots/studio-paused.jpg) |
 
-## Install and set up
+Auto-switch checks the link every three seconds, refreshes playback information when Windows reports changes, and checks again after resume. With switching off, use **Refresh** for a new reading. A manual change in Windows stays in place until the next routing change. Stopping Auto-switch or quitting leaves the last defaults in place.
 
-1. Download `Segue.exe` from the [latest GitHub release](https://github.com/sanketnaik99/segue/releases/latest) and keep it in a folder you plan to use long term. For source builds, see [Development](docs/development.md).
-2. Connect the Xbox headset’s 2.4 GHz USB receiver and open Segue. In **Audio outputs**, review the suggested Game and Chat devices and choose your fallback speakers.
-3. Choose **Save & enable auto-switch** to start switching, or **Save only** to keep the current Windows defaults and review the route first.
+## Equalizer
 
-| Choose fallback speakers | Compare playback defaults |
+![Speaker equalizer showing the Game preset, preset thumbnails, 10 editable gain points and A/B draft controls](docs/screenshots/equalizer.jpg)
+
+Choose **Speaker** or **Mic** in **Equalizer**. Drag a point to change gain or scroll over its band to fine-tune it. The speaker preset cards show miniature curves when the headset supplies band values.
+
+**A** and **B** hold temporary drafts for visual comparison. Use **Copy to B** or **Copy to A** to start from the current curve. Switching drafts leaves the sound unchanged. **Apply EQ** writes a custom curve to the headset. Selecting an onboard preset switches it immediately.
+
+## Microphone and headset
+
+| Microphone · Porcelain | Headset · Carbon |
 | --- | --- |
-| ![The speaker picker shows available outputs and marks the devices assigned to Game or Chat](docs/screenshots/choose-fallback-speakers.jpg) | ![Output details compares the current speakers with the proposed Game and Chat defaults by Windows role](docs/screenshots/compare-playback-defaults.jpg) |
+| ![Windows input level and mute, read-only THX status and microphone EQ presets](docs/screenshots/microphone.jpg) | ![Headset controls for noise cancellation, power, wireless and the dial](docs/screenshots/headset.jpg) |
 
-To update manually, quit Segue, replace the executable in the same folder, and reopen it. See [Updating Segue](docs/usage.md#updating-segue) for details.
+- **Microphone** controls Windows capture volume and mute. The physical mute switch has its own indicator. Adjust onboard mic EQ and sidetone separately.
+- **THX** status is read-only. When the optional service and its properties are available, Segue shows noise cancellation, voice clarity, volume leveling and voice gate settings. Segue does not bundle THX.
+- **Headset** links to speaker EQ and controls active noise cancellation and ambient mode. Supported firmware settings include receiver LED behavior, idle power-off, HyperSpeed mode, Bluetooth call behavior and the right earcup dial function.
 
-## System tray and Windows sign-in
+Automatic switching only changes playback defaults. Microphone and onboard changes come from the controls you use directly.
 
-- Close the window to keep Segue running in the notification area. Single-click the tray icon for a compact panel with playback and link status and controls to review or stop switching. Double-click the tray icon or launch Segue again to reopen the existing window. Right-click the icon for the Windows menu and **Quit Segue**.
-- Turn on **Launch at Windows sign-in** in **Settings → Preferences** to start quietly with Auto-switch and your saved outputs. This setting is off by default. Windows launches the executable from the path you registered.
+## Game/Chat overlay
 
-## Headset controls and overlay
+![Glass overlay preview with balance meter, mic samples, corner and opacity controls](docs/screenshots/overlay-preferences.jpg)
 
-- When connected, Studio shows the physical Game/Chat balance and microphone mute state. Segue reads them at launch, on reconnect, and when you choose **Refresh devices**, and reflects physical changes as the receiver reports them.
-- Enable **Game/Chat overlay** in **Preferences** to see changes while Segue is minimized or in the tray. The full overlay appears for two seconds after a balance or mute change. The mic badge stays visible while the mic is muted. The overlay follows the foreground app’s display and lets mouse input pass through.
-- Choose **Classic**, **Compact**, **Split**, or **Numeric** from the **Overlay style** dropdown. Numeric shows where the dial sits as complementary Game and Chat percentages.
-- Pick a screen corner and type the horizontal and vertical offsets in pixels or the background opacity as a percentage from 20% to 100%. Press Enter, press Tab, or click outside the field to apply the value. Use the − and + buttons for single-step changes or Shift-click to change a value by 10.
-- **Preview overlay** shows the selected style for eight seconds on the display with Preferences, even with the overlay off or the headset disconnected. You can change the style, position, and opacity while it’s visible. **Reset overlay appearance** restores Classic, the bottom-right corner, 12 px offsets, and 48% background opacity.
+Open **Overlay** and choose **Classic**, **Compact**, **Split**, **Numeric** or **Glass**. The landscape preview lets you compare **Mic on**, **Muted** and **Mute badge** without changing your microphone. Use the sample − and + buttons to try a different balance. Numeric shows complementary percentages. Glass adds a balance meter, a tinted border and background blur when Windows transparency is enabled.
 
-## Themes and accessibility
+- Enable **Game/Chat overlay** to see changes while Segue is minimized or in the tray. The full display lasts two seconds. The mute badge remains while muted.
+- Drag the sample to set its position, or choose a corner and edit the offsets or background opacity (20–100%). Press Enter, Tab or click outside a field to apply. Shift-click the adjustment buttons for steps of 10.
+- **Preview overlay** shows a sample for eight seconds on the display containing Segue, even with the overlay off or headset disconnected. **Reset overlay appearance** restores Classic, bottom right, 12 px offsets and 48% opacity.
 
-Choose a theme from the **Theme** dropdown in **Settings → Preferences**. Segue includes the default Segue theme plus Deep Sea, Midnight Purple, Monochrome Beach, Slate & Teal, Chocolate Stack, and Woodland Camp. The saved theme applies to Studio, Settings, the tray panel, and the overlay, including the Segue logo and notification-area icon.
+The live overlay follows the foreground app’s display and passes mouse input through. It works on the desktop and in windowed or borderless games. Exclusive fullscreen can cover it.
 
-Segue supports keyboard navigation and follows the Windows animation preference. Turn off Windows animation effects to skip product transitions and control animations.
+## Themes, tray and startup
 
-| Theme dropdown | Overlay preferences |
+| Preferences | Tray panel |
 | --- | --- |
-| ![Preferences with the Theme dropdown open and all seven themes listed](docs/screenshots/theme-dropdown.jpg) | ![Overlay preferences showing the style dropdown, corner selection, editable offset and opacity fields, and the Preview overlay button](docs/screenshots/overlay-preferences.jpg) |
+| ![Four featured palettes and the All themes picker](docs/screenshots/theme-dropdown.jpg) | ![Tray panel showing wireless status, balance, mute and automatic switching](docs/screenshots/tray.jpg) |
 
-Screenshots were captured from Segue on Windows using simulated devices.
+**Soft frost** is the default window finish. It blurs the background behind the sidebar, title bar and tray while keeping playback cards and the EQ chart solid. In **Preferences**, choose **Opaque** for a solid background or **Glass** for more transparency. When Windows transparency effects are off, the main window and tray use Opaque. You can also enable **Compact spacing** or hide **Product artwork**.
 
-## Current limitations
+Choose **Nightfall** (the new default), **Juniper**, **Porcelain** or **Carbon** in **Preferences**. **All themes** also includes Segue, Deep Sea, Midnight Purple, Monochrome Beach, Slate & Teal, Chocolate Stack and Woodland Camp. Saved themes carry over to the main window, overlay, tray panel and icon. Segue supports keyboard navigation and follows the Windows animation preference.
 
-- Automatic detection supports the Xbox model through its **2.4 GHz USB receiver**. Bluetooth, wired USB, and other headsets are unsupported. Speakers can be any brand. Selecting another headset in the output picker still ties detection to the Xbox receiver.
-- Automatic switching changes Windows playback defaults only. Use the **Microphone** and **Headset** tabs in **Settings** to adjust Windows capture volume/mute and supported BlackShark V3 Pro onboard firmware settings directly. THX Spatial Audio is never bundled; when installed separately, Segue displays its noise cancellation status read-only. Apps with an explicit device selection may keep using it. Stopping Auto-switch or quitting Segue leaves the last playback defaults in place.
-- The overlay works on the desktop and in windowed or borderless games. Exclusive fullscreen can cover it.
+Close the window to keep Segue in the notification area. Single-click the tray icon to check playback and review or stop switching. Double-click or launch Segue again to reopen the window. Right-click for **Quit Segue**.
+
+**Launch at Windows sign-in** is off by default. Enable it in **Preferences** after saving outputs to start quietly with Auto-switch. Keep the executable at the registered path when [updating Segue](docs/usage.md#updating-segue).
+
+## Compatibility
+
+Automatic detection requires the Xbox model’s **2.4 GHz USB receiver**. Bluetooth, wired USB and other headsets are unsupported for detection. Choosing another playback device does not change which receiver Segue monitors. Speakers can be any brand. Apps with explicit output selections can keep using those devices.
+
+Screenshots show the Windows app with simulated devices. The Preview buttons cycle through simulated connection states.
 
 [Using Segue](docs/usage.md) · [Development](docs/development.md) · [Releases](docs/releases.md)

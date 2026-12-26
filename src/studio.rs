@@ -173,6 +173,14 @@ const FILES: &[(&str, &[u8])] = &[
         include_bytes!("../assets/studio/backdrop.png"),
     ),
     ("glow.png", include_bytes!("../assets/studio/glow.png")),
+    variant!("nightfall-studio.png"),
+    variant!("nightfall-glow.png"),
+    variant!("juniper-studio.png"),
+    variant!("juniper-glow.png"),
+    variant!("porcelain-studio.png"),
+    variant!("porcelain-glow.png"),
+    variant!("carbon-studio.png"),
+    variant!("carbon-glow.png"),
     variant!("deep-sea-studio.png"),
     variant!("deep-sea-glow.png"),
     variant!("midnight-purple-studio.png"),
@@ -185,6 +193,10 @@ const FILES: &[(&str, &[u8])] = &[
     variant!("chocolate-stack-glow.png"),
     variant!("woodland-camp-studio.png"),
     variant!("woodland-camp-glow.png"),
+    (
+        "landscape.png",
+        include_bytes!("../assets/studio/landscape.png"),
+    ),
     ("shadow.png", include_bytes!("../assets/studio/shadow.png")),
 ];
 impl gpui::AssetSource for Assets {
@@ -239,6 +251,14 @@ pub(super) fn destination(p: &Playback, selected: &Selection) -> Destination {
 // Coordinates are fractions of the Studio area, measured from the layer center.
 pub(crate) fn layer(name: &'static str, x: f32, y: f32, w: f32, h: f32) -> impl IntoElement {
     let name = match (Theme::active(), name) {
+        (Theme::Nightfall, "studio.png") => "nightfall-studio.png",
+        (Theme::Nightfall, "glow.png") => "nightfall-glow.png",
+        (Theme::Juniper, "studio.png") => "juniper-studio.png",
+        (Theme::Juniper, "glow.png") => "juniper-glow.png",
+        (Theme::Porcelain, "studio.png") => "porcelain-studio.png",
+        (Theme::Porcelain, "glow.png") => "porcelain-glow.png",
+        (Theme::Carbon, "studio.png") => "carbon-studio.png",
+        (Theme::Carbon, "glow.png") => "carbon-glow.png",
         (Theme::DeepSea, "studio.png") => "deep-sea-studio.png",
         (Theme::DeepSea, "glow.png") => "deep-sea-glow.png",
         (Theme::MidnightPurple, "studio.png") => "midnight-purple-studio.png",
@@ -334,25 +354,119 @@ impl Preview {
             .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label))
     }
 
-    fn balance_meter(balance: Option<u8>) -> impl IntoElement {
-        balance_status(balance)
-            .absolute()
-            .left(relative(0.48))
-            .bottom_3()
-            .w(relative(0.40))
+    pub(crate) fn route_summary(&self, p: &Playback, stacked: bool) -> gpui::Div {
+        let label = |i: usize| {
+            let id = &p.defaults[i];
+            if id.as_ref().is_some_and(|key| p.available(key)) {
+                let mut indices = self.selected.iter().enumerate().filter(|(_, v)| *v == id);
+                if let Some((index, _)) = indices.next()
+                    && indices.next().is_none()
+                {
+                    return TARGETS[index].to_string();
+                }
+                return p.label(id).to_owned();
+            }
+            "Unavailable".into()
+        };
+        let card = |symbol: &'static [u8], name: &'static str, value: String| {
+            action_row()
+                .flex_1()
+                .min_w_0()
+                .rounded_xl()
+                .bg(rgb(PINE))
+                .px_4()
+                .py(px(if stacked || self.appearance.compact {
+                    8.
+                } else {
+                    14.
+                }))
+                .child(
+                    div()
+                        .rounded_lg()
+                        .p_2()
+                        .bg(rgb(SAGE).alpha(0.12))
+                        .child(icon(symbol, 19.).text_color(rgb(SAGE))),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .when(!stacked, |d| d.flex_col())
+                        .when(stacked, |d| d.items_center().gap_2())
+                        .child(caption().flex_none().child(name))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(SAGE))
+                                .child(value),
+                        ),
+                )
+        };
+        div()
             .flex()
-            .items_center()
-            .gap_3()
-            .child("Game")
-            .child(balance_blocks(balance, px(4.)))
-            .child("Chat")
-            .when(balance.is_none(), |track| track.child("Unknown"))
+            .gap_2()
+            .when(stacked, |d| d.flex_col().gap_0())
+            .child(card(
+                GAME,
+                "Games & media",
+                if p.defaults[0] == p.defaults[1] {
+                    label(0)
+                } else {
+                    "Split".into()
+                },
+            ))
+            .child(card(CHAT, "Voice calls", label(2)))
+    }
+    pub(crate) fn balance_meter(&self) -> gpui::Div {
+        let balance = self.headset_controls.0.filter(|step| *step <= 20);
+        let label = |name: &str, value: Option<u8>| {
+            value.map_or_else(
+                || format!("{name} unknown"),
+                |v| format!("{name} {}%", v * 5),
+            )
+        };
+        div()
+            .rounded_xl()
+            .bg(rgb(PINE))
+            .px_5()
+            .py_3()
+            .child(
+                action_row()
+                    .child(
+                        div()
+                            .flex_1()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child("Game / Chat balance"),
+                    )
+                    .child(self.headset_mic_status()),
+            )
+            .child(
+                balance_status(balance)
+                    .mt_2()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(label("Game", balance.map(|v| 20 - v)))
+                    .child(div().flex().flex_1().gap_1().children((0..20).map(|i| {
+                        div().flex_1().h(px(10.)).rounded_sm().bg(
+                            if balance.is_some_and(|v| i < 20 - v) {
+                                rgb(SAGE)
+                            } else {
+                                rgb(DUST).alpha(0.32)
+                            },
+                        )
+                    })))
+                    .child(label("Chat", balance)),
+            )
     }
     pub fn studio_preview() -> Self {
         let mut view = Self::setup_preview();
         view.selected = ["0", "1", "2"].map(|id| Some(id.into()));
         view.monitor = Some(Default::default());
-        view.headset_controls = (Some(10), Some(true));
+        view.headset_controls = (Some(8), Some(true));
         view.apply_synthetic_device_details(false);
         view.update_simulated_playback();
         view
@@ -467,12 +581,12 @@ impl Preview {
         link: ConnectionState,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> impl IntoElement {
         let dest = destination(p, &self.selected);
-        let width = f32::from(window.viewport_size().width);
+        let width = f32::from(window.viewport_size().width) - settings::SIDEBAR_WIDTH - 40.;
         let unit = (width / 100.)
             .min(f32::from(window.viewport_size().height) / 64.)
-            .max(6.);
+            .clamp(5., 11.);
         let (title, subtitle) = match dest {
             Destination::Headset => ("Headset", "BlackShark V3 Pro for Xbox"),
             Destination::Speakers => ("Speakers", p.label(&p.defaults[0])),
@@ -484,9 +598,10 @@ impl Preview {
             .relative()
             .overflow_hidden()
             .flex_1()
-            .min_h(px(280.))
+            .rounded_xl()
+            .min_h(px(232.))
             .child(layer("studio.png", 0.5, 0.5, 1., 1.));
-        let height = f32::from(window.viewport_size().height) - 120.;
+        let height = f32::from(window.viewport_size().height) - 310.;
         let scale = window.scale_factor();
         let product = |path: &'static str, x: f32, y: f32, w: f32| {
             img(closest(path, width.min(height * 24. / 13.) * w * scale))
@@ -508,10 +623,10 @@ impl Preview {
         if frame != target {
             window.request_animation_frame();
         }
-        if let Some(t) = frame {
+        if let Some(t) = frame.filter(|_| !self.appearance.hide_art) {
             scene = scene.child(layer(
                 "glow.png",
-                0.71 - 0.03 * t,
+                0.76 - 0.03 * t,
                 0.52,
                 0.77 + 0.11 * t,
                 1.66,
@@ -524,17 +639,17 @@ impl Preview {
                 let x = -travel * t;
                 scene = scene.child(
                     group(1. - t)
-                        .child(layer("shadow.png", 0.71 + x, 0.86, 0.64, 0.22))
-                        .child(product("headset", 0.68 + x, 0.41, 0.58)),
+                        .child(layer("shadow.png", 0.75 + x, 0.86, 0.64, 0.22))
+                        .child(product("headset", 0.75 + x, 0.47, 0.52)),
                 );
             }
             if t > 0. {
                 let x = travel * (1. - t);
                 scene = scene.child(
                     group(t)
-                        .child(layer("shadow.png", 0.56 + x, 0.88, 0.44, 0.24))
-                        .child(layer("shadow.png", 0.81 + x, 0.88, 0.44, 0.24))
-                        .child(product("speakers", 0.685 + x, 0.52, 0.54)),
+                        .child(layer("shadow.png", 0.63 + x, 0.88, 0.44, 0.24))
+                        .child(layer("shadow.png", 0.86 + x, 0.88, 0.44, 0.24))
+                        .child(product("speakers", 0.745 + x, 0.52, 0.5)),
                 );
             }
         } else {
@@ -545,18 +660,19 @@ impl Preview {
             ConnectionState::Disconnected => "Headset disconnected",
             ConnectionState::Unknown => "Wireless status unknown",
         };
-        let illustrated = matches!(dest, Destination::Headset | Destination::Speakers);
+        let illustrated = !self.appearance.hide_art
+            && matches!(dest, Destination::Headset | Destination::Speakers);
         let info = div()
             .absolute()
             .left(relative(0.05))
-            .top(relative(0.21))
-            .w(relative(if illustrated { 0.38 } else { 0.84 }))
+            .top(relative(0.15))
+            .w(relative(if illustrated { 0.49 } else { 0.84 }))
             .child(
                 div()
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_size(px((unit * 1.55).max(11.)))
                     .text_color(rgb(DUST))
-                    .child("W I N D O W S   D E F A U L T"),
+                    .child("WINDOWS PLAYBACK"),
             )
             .child(
                 div()
@@ -565,8 +681,8 @@ impl Preview {
                     .aria_level(1)
                     .aria_label(format!("Windows default: {title}. {subtitle}"))
                     .mt_3()
-                    .text_size(px(unit * 8.75))
-                    .line_height(px(unit * 10.))
+                    .text_size(px(unit * 6.3))
+                    .line_height(px(unit * 7.4))
                     .child(title),
             )
             .child(
@@ -576,7 +692,7 @@ impl Preview {
                         let name = subtitle.to_owned();
                         move |_, cx| cx.new(|_| controls::Hint(name.clone())).into()
                     })
-                    .text_size(px(unit * 2.85))
+                    .text_size(px((unit * 2.1).max(14.)))
                     .truncate()
                     .child(subtitle.to_owned()),
             )
@@ -598,13 +714,12 @@ impl Preview {
                             .text_size(px(13.))
                             .child(icon(wireless_icon(link), 15.).text_color(rgb(SAGE)))
                             .child(match link {
-                                ConnectionState::Connected => "Connected",
-                                ConnectionState::Disconnected => "Disconnected",
+                                ConnectionState::Connected => "Headset connected",
+                                ConnectionState::Disconnected => "Headset disconnected",
                                 ConnectionState::Unknown => "Link unknown",
                             }),
                     )
                     .when(link == ConnectionState::Connected, |row| {
-                        let row = row.child(self.headset_mic_status());
                         let row = if let Some(thx) = &self.thx_status {
                             let (nc_text, nc_fg, nc_bg) = if !thx.active() {
                                 ("THX absent".to_string(), 0xe9c38b, 0x3a3020)
@@ -685,106 +800,29 @@ impl Preview {
                         }
                     }),
             );
-        let label = |i: usize| {
-            let id = &p.defaults[i];
-            if id.as_ref().is_some_and(|key| p.available(key)) {
-                let mut indices = self.selected.iter().enumerate().filter(|(_, v)| *v == id);
-                if let Some((index, _)) = indices.next()
-                    && indices.next().is_none()
-                {
-                    return TARGETS[index].to_string();
-                }
-                return p.label(id).to_owned();
-            }
-            "Unavailable".into()
-        };
-        let summary = |symbol: &'static [u8], name: &'static str, value: String| {
-            action_row()
-                .flex_1()
-                .min_w_0()
-                .child(icon(symbol, 24.))
-                .child(
-                    div()
-                        .flex()
-                        .min_w_0()
-                        .when(width < 820., |d| d.flex_col())
-                        .when(width >= 820., |d| d.gap_3())
-                        .child(div().flex_none().child(name))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(rgb(SAGE))
-                                .child(value),
-                        ),
-                )
-        };
-        let footer = div()
-            .bg(rgb(DEEP))
-            .flex()
-            .items_center()
-            .flex_none()
-            .px_5()
-            .py_3()
-            .gap_4()
-            .text_size(px((unit * 1.8).clamp(14., 19.)))
-            .border_t_1()
-            .border_color(rgb(FERN))
-            .child(summary(
-                GAME,
-                "Games & media",
-                if p.defaults[0] == p.defaults[1] {
-                    label(0)
-                } else {
-                    "Split".into()
-                },
-            ))
-            .child(divider())
-            .child(summary(MIC, "Voice calls", label(2)))
-            .when(width >= 760., |footer| {
-                footer
-                    .child(divider())
-                    .child(
-                        control(window, cx, "studio-mic-link", "Mic", None)
-                            .child("Mic")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_panel(settings::Panel::Microphone);
-                                cx.notify()
-                            })),
-                    )
-                    .child(
-                        control(window, cx, "studio-headset-link", "Headset", None)
-                            .child("Headset")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_panel(settings::Panel::Headset);
-                                cx.notify()
-                            })),
-                    )
-            })
-            .child(divider())
-            .child(
-                control(window, cx, "details", "Output details", None)
-                    .child("Output details")
-                    .child(icon(NEXT, 16.))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_panel(settings::Panel::Roles);
-                        cx.notify()
-                    })),
-            );
+        let routes = self.route_summary(p, false);
         div()
+            .id("overview-page")
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .flex_1()
-            .child(scene.child(info).when(
-                link == ConnectionState::Connected && dest == Destination::Headset,
-                |scene| {
-                    scene.child(Self::balance_meter(
-                        self.headset_controls.0.filter(|step| *step <= 20),
-                    ))
-                },
-            ))
-            .child(footer)
+            .min_h_0()
+            .p(px(if self.appearance.compact { 12. } else { 20. }))
+            .gap(px(if self.appearance.compact { 8. } else { 12. }))
+            .child(
+                action_row().flex_none().child(
+                    div()
+                        .text_2xl()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child("Overview"),
+                ),
+            )
+            .child(scene.child(info))
+            .child(routes.flex_none())
+            .when(link == ConnectionState::Connected, |page| {
+                page.child(self.balance_meter().flex_none())
+            })
     }
 }
 
@@ -1001,6 +1039,17 @@ mod notice_tests {
     }
 
     #[test]
+    fn themes_round_trip_and_have_distinct_ids() {
+        for theme in Theme::ALL {
+            assert_eq!(
+                Theme::from_id(theme.id()).map(Theme::label),
+                Some(theme.label())
+            );
+        }
+        assert_eq!(Theme::default().id(), "nightfall");
+    }
+
+    #[test]
     fn small_text_has_sufficient_contrast() {
         fn luminance(color: u32) -> f64 {
             [16, 8, 0]
@@ -1016,6 +1065,26 @@ mod notice_tests {
                         }
                 })
                 .sum()
+        }
+        for theme in [
+            Theme::Nightfall,
+            Theme::Juniper,
+            Theme::Porcelain,
+            Theme::Carbon,
+        ] {
+            let [base, panel, accent, text, control, _, hover, _] = theme.colors();
+            for (foreground, background) in [
+                (text, base),
+                (text, panel),
+                (accent, base),
+                (accent, panel),
+                (text, control),
+                (text, hover),
+            ] {
+                let a = luminance(foreground) + 0.05;
+                let b = luminance(background) + 0.05;
+                assert!(a.max(b) / a.min(b) >= 4.5, "{} contrast", theme.label());
+            }
         }
         for (light, dark) in [
             (SAGE, DEEP),

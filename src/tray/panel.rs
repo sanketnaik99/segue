@@ -46,14 +46,19 @@ pub(super) fn show(
         .as_ref()
         .map(|(display, _)| display.clone())
         .or_else(|| cx.primary_display());
-    let dimensions = size(px(364.), px(284.));
+    let dimensions = size(px(376.), px(390.));
     let bounds = if let Some(display) = &display {
         placement(display.visible_bounds(), dimensions, anchor.map(|(_, p)| p))
     } else {
         Bounds::centered(None, dimensions, cx)
     };
+    view.update(cx, |state, _| {
+        state.transparency = headset_switcher::desktop::transparency_enabled()
+    });
+    let window_background = view.read(cx).finish().background();
     Some(cx.open_window(
         WindowOptions {
+            window_background,
             kind: gpui::WindowKind::PopUp,
             display_id: display.map(|d| d.id()),
             titlebar: None,
@@ -137,6 +142,15 @@ impl Render for Panel {
         } else {
             "Segue"
         };
+        let summary = if status.wireless == ConnectionState::Connected {
+            view.balance_meter()
+        } else if let Some(Ok((p, _))) = &view.snapshot {
+            view.route_summary(p, true)
+        } else {
+            div().p_3().child("Open Segue to check playback devices.")
+        };
+        let alpha = view.finish().alpha();
+        let show_art = !view.appearance.hide_art;
         let mut item = |label, action, background| {
             let pending = self.pending.clone();
             control(window, cx, label, label, background).on_click(move |_, window, _| {
@@ -157,6 +171,7 @@ impl Render for Panel {
             .child(icon(NEXT, 15.));
         let quit = item("Quit Segue", Action::Quit, None).child("Quit");
         surface(div(), DEEP)
+            .bg(rgb(DEEP).alpha(alpha))
             .track_focus(&self.focus)
             .on_key_down(|event, window, cx| match event.keystroke.key.as_str() {
                 "escape" => window.remove_window(),
@@ -177,7 +192,7 @@ impl Render for Panel {
                     .flex_none()
                     .child(layer("studio.png", 0.5, 0.5, 1., 1.))
                     .child(layer("glow.png", 0.79, 0.65, 0.74, 1.55))
-                    .when_some(status.art, |card, name| {
+                    .when_some(status.art.filter(|_| show_art), |card, name| {
                         if name == "speakers" {
                             card.child(layer("shadow.png", 0.69, 0.85, 0.33, 0.14))
                                 .child(layer("shadow.png", 0.87, 0.85, 0.33, 0.14))
@@ -239,6 +254,7 @@ impl Render for Panel {
                             ),
                     ),
             )
+            .child(div().px_3().pt_3().child(summary))
             .child(
                 div()
                     .px_5()

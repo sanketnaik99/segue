@@ -1,7 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod appearance;
 #[cfg(any(windows, test))]
 mod refresh;
+use appearance::{Appearance, Finish};
 mod settings;
 mod studio;
 #[cfg(windows)]
@@ -84,11 +86,18 @@ enum OverlayStyle {
     Compact,
     Split,
     Numeric,
+    Glass,
 }
 
 #[cfg(windows)]
 impl OverlayStyle {
-    const ALL: [Self; 4] = [Self::Classic, Self::Compact, Self::Split, Self::Numeric];
+    const ALL: [Self; 5] = [
+        Self::Classic,
+        Self::Compact,
+        Self::Split,
+        Self::Numeric,
+        Self::Glass,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -96,6 +105,7 @@ impl OverlayStyle {
             Self::Compact => "Compact",
             Self::Split => "Split",
             Self::Numeric => "Numeric",
+            Self::Glass => "Glass",
         }
     }
 }
@@ -185,13 +195,12 @@ fn sample() -> Result<(Playback, ConnectionState), String> {
 
 #[derive(Default)]
 struct Preview {
+    appearance: Appearance,
+    appearance_error: Option<String>,
+    transparency: bool,
     theme_error: Option<String>,
     theme_dropdown_open: bool,
     theme_focus: Option<gpui::FocusHandle>,
-    #[cfg(windows)]
-    overlay_style_open: bool,
-    #[cfg(windows)]
-    overlay_style_focus: Option<gpui::FocusHandle>,
     #[cfg(windows)]
     overlay_adjustment_focus: Option<[gpui::FocusHandle; 3]>,
     #[cfg(windows)]
@@ -206,6 +215,12 @@ struct Preview {
     startup_error: Option<String>,
     #[cfg(windows)]
     overlay: OverlaySettings,
+    #[cfg(windows)]
+    overlay_sample: tray::Sample,
+    #[cfg(windows)]
+    overlay_sample_step: Option<u8>,
+    #[cfg(windows)]
+    overlay_drag: Option<tray::PlacementDrag>,
     #[cfg(windows)]
     overlay_error: Option<String>,
     #[cfg(windows)]
@@ -226,6 +241,8 @@ struct Preview {
     headset_info: headset_switcher::HeadsetInfo,
     headset_write_busy: bool,
     headset_write_error: Option<String>,
+    eq_mic: bool,
+    eq_comparisons: [settings::Comparison; 2],
     mic_eq_band: usize,
     mic_eq_draft: Option<[i8; headset_switcher::EQ_BAND_COUNT]>,
     speaker_eq_band: usize,
@@ -237,6 +254,11 @@ struct Preview {
     warning: Option<String>,
 }
 impl Preview {
+    #[cfg(windows)]
+    fn sample_balance(&self) -> u8 {
+        self.overlay_sample_step.unwrap_or(8)
+    }
+
     fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         let save = || {
             let path = theme_path()?;
@@ -352,6 +374,7 @@ impl Preview {
             match setting {
                 HeadsetSettingWrite::Sidetone(level) => self.headset_info.sidetone = Some(level),
                 HeadsetSettingWrite::MicPresetEq(preset) => {
+                    self.eq_comparisons[1] = Default::default();
                     self.headset_info.mic_preset_eq = Some(preset);
                     self.mic_eq_draft = None;
                 }
@@ -364,6 +387,9 @@ impl Preview {
                     bands,
                     custom,
                 } => {
+                    if !custom || !slot.active {
+                        self.eq_comparisons[0] = Default::default();
+                    }
                     for entry in &mut self.headset_info.speaker_eq_slots {
                         entry.active = entry.index == slot.index;
                         if entry.index == slot.index {
@@ -394,6 +420,13 @@ impl Preview {
             cx.notify();
             return;
         }
+        let switched_preset = match &setting {
+            HeadsetSettingWrite::MicPresetEq(_) => Some(1),
+            HeadsetSettingWrite::SpeakerEqSlot { custom, slot, .. } if !custom || !slot.active => {
+                Some(0)
+            }
+            _ => None,
+        };
         self.headset_write_busy = true;
         self.headset_write_error = None;
         cx.notify();
@@ -407,6 +440,9 @@ impl Preview {
                 this.headset_write_busy = false;
                 match result {
                     Ok(readback) => {
+                        if let Some(idx) = switched_preset {
+                            this.eq_comparisons[idx] = Default::default();
+                        }
                         if let Some(v) = readback.sidetone {
                             this.headset_info.sidetone = Some(v);
                         }
@@ -727,9 +763,6 @@ impl Render for Preview {
         self.theme_focus
             .get_or_insert_with(|| cx.focus_handle().tab_stop(true));
         #[cfg(windows)]
-        self.overlay_style_focus
-            .get_or_insert_with(|| cx.focus_handle().tab_stop(true));
-        #[cfg(windows)]
         self.overlay_adjustment_focus
             .get_or_insert_with(|| std::array::from_fn(|_| cx.focus_handle().tab_stop(true)));
         let data = self.snapshot.as_ref().and_then(|r| r.as_ref().ok());
@@ -737,7 +770,8 @@ impl Render for Preview {
         let details = self.details || setup || data.is_none();
         let automatic = self.automatic();
         let actions = self.header_actions(window, details, !setup && data.is_some(), cx);
-        let root = surface(div(), PINE)
+        let root = surface(div(), DEEP)
+            .bg(rgb(DEEP).alpha(self.finish().alpha()))
             .track_focus(&focus)
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 if let Some(picker) = &this.picker
@@ -765,16 +799,32 @@ impl Render for Preview {
                     .chain(&self.warning)
                     .map(|w| div().px_5().py_2().child(w.clone())),
             );
+        let shell = div().flex().flex_1().min_h_0().child(self.sidebar(
+            details,
+            !setup && data.is_some(),
+            cx,
+        ));
         if !details && let Some((p, link)) = data {
             return root
-                .children(
-                    status_notice(p, *link, &self.selected, automatic)
-                        .map(|notice| notice.render(cx)),
+                .child(
+                    shell.child(
+                        div()
+                            .bg(self.finish().workspace())
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .children(
+                                status_notice(p, *link, &self.selected, automatic)
+                                    .map(|notice| notice.render(cx)),
+                            )
+                            .child(self.studio(p, *link, window, cx)),
+                    ),
                 )
-                .child(self.studio(p, *link, window, cx))
                 .into_any_element();
         }
-        root.child(self.settings(window, cx)).into_any_element()
+        root.child(shell.child(self.settings(window, cx)))
+            .into_any_element()
     }
 }
 
@@ -789,9 +839,15 @@ fn open_settings(
     cx: &mut App,
     view: gpui::Entity<Preview>,
 ) -> gpui::Task<gpui::Result<gpui::WindowHandle<Preview>>> {
-    let bounds = Bounds::centered(None, size(px(960.), px(640.)), cx);
+    #[cfg(windows)]
+    view.update(cx, |state, _| {
+        state.transparency = headset_switcher::desktop::transparency_enabled()
+    });
+    let window_background = view.read(cx).finish().background();
+    let bounds = Bounds::centered(None, size(px(1000.), px(690.)), cx);
     cx.open_window(
         WindowOptions {
+            window_background,
             window_min_size: Some(size(px(700.), px(500.))),
             titlebar: Some(gpui::TitlebarOptions {
                 title: Some("Segue".into()),
@@ -806,9 +862,15 @@ fn open_settings(
             {
                 sync_motion(cx);
                 view.update(cx, |_, cx| {
-                    cx.observe_window_activation(window, |_, window, cx| {
+                    cx.observe_window_activation(window, |state, window, cx| {
                         if window.is_window_active() {
                             sync_motion(cx);
+                            let enabled = headset_switcher::desktop::transparency_enabled();
+                            if enabled != state.transparency {
+                                state.transparency = enabled;
+                                window.set_background_appearance(state.finish().background());
+                                cx.notify();
+                            }
                         }
                     })
                     .detach();
@@ -902,6 +964,13 @@ fn main() {
             };
             let view = cx.new(|cx| {
                 let mut preview = Preview::default();
+                match Appearance::load() {
+                    Ok(appearance) => preview.appearance = appearance,
+                    Err(e) => {
+                        preview.appearance_error =
+                            Some(format!("Could not restore appearance. {e}"))
+                    }
+                }
                 match load_theme() {
                     Ok(theme) => theme.apply(),
                     Err(e) => preview.theme_error = Some(format!("Could not restore theme. {e}")),

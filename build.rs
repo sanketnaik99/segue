@@ -116,6 +116,10 @@ fn studio_lighting() {
         .into_rgba8();
     let glow = image::open("assets/studio/glow.png").unwrap().into_rgba8();
     for (name, dark, light, tint) in [
+        ("nightfall", [16, 21, 31], [28, 37, 52], [137, 203, 255]),
+        ("juniper", [16, 29, 27], [27, 48, 44], [140, 225, 181]),
+        ("porcelain", [244, 243, 238], [255, 255, 251], [40, 86, 179]),
+        ("carbon", [21, 22, 23], [36, 38, 40], [228, 239, 120]),
         ("deep-sea", [13u8, 27, 42], [42u8, 62, 87], [119, 141, 169]),
         ("midnight-purple", [17, 0, 28], [58, 1, 92], [156, 73, 209]),
         (

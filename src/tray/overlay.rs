@@ -25,6 +25,7 @@ enum Content {
     BalanceAndMic,
     MutedMic,
     Preview,
+    PreviewBadge,
 }
 
 #[derive(Default)]
@@ -84,7 +85,7 @@ pub(super) fn sync(
     let connected = matches!(state.snapshot, Some(Ok((_, ConnectionState::Connected))));
     let now = Instant::now();
     let preview_requested = state.details
-        && state.panel == crate::settings::Panel::Preferences
+        && state.panel == crate::settings::Panel::Overlay
         && state.overlay_preview_until.is_some_and(|until| now < until);
     let settings_window = windows.iter().find_map(|w| w.downcast::<Preview>());
     let preview_display = settings_window
@@ -101,6 +102,7 @@ pub(super) fn sync(
                 .flatten()
         });
     let state = view.read(cx);
+    let sample = state.overlay_sample;
     let available = has_status(state)
         && !windows
             .iter()
@@ -112,7 +114,11 @@ pub(super) fn sync(
         });
     let live_content = pulse.update(controls, connected, available, now);
     let content = if preview_display.is_some() {
-        Some(Content::Preview)
+        Some(if sample == Sample::Idle {
+            Content::PreviewBadge
+        } else {
+            Content::Preview
+        })
     } else {
         live_content
     };
@@ -142,13 +148,7 @@ pub(super) fn sync(
     let content = content?;
     let display = display?;
     let area = display.visible_bounds();
-    let (width, height) = match (content, settings.style) {
-        (Content::MutedMic, _) => (44., 38.),
-        (_, OverlayStyle::Classic) => (248., 38.),
-        (_, OverlayStyle::Compact) => (180., 32.),
-        (_, OverlayStyle::Split) => (198., 38.),
-        (_, OverlayStyle::Numeric) => (184., 48.),
-    };
+    let (width, height) = dimensions_for(content, settings.style);
     let dimensions = size(px(width), px(height));
     let far_edges = settings.corner.far_edges();
     let [x, y] = settings.offsets.map(|offset| px(f32::from(offset)));
@@ -181,7 +181,13 @@ pub(super) fn sync(
             is_movable: false,
             is_resizable: false,
             is_minimizable: false,
-            window_background: WindowBackgroundAppearance::Transparent,
+            window_background: if settings.style == OverlayStyle::Glass
+                && headset_switcher::desktop::transparency_enabled()
+            {
+                WindowBackgroundAppearance::Blurred
+            } else {
+                WindowBackgroundAppearance::Transparent
+            },
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             display_id: Some(display_id),
             ..Default::default()
@@ -279,124 +285,392 @@ fn overlay_requires_opt_in_and_current_headset_status() {
     }
 }
 
+fn dimensions_for(content: Content, style: OverlayStyle) -> (f32, f32) {
+    match (content, style) {
+        (Content::MutedMic | Content::PreviewBadge, _) => (44., 38.),
+        (_, OverlayStyle::Classic) => (248., 38.),
+        (_, OverlayStyle::Compact) => (180., 32.),
+        (_, OverlayStyle::Split) => (198., 38.),
+        (_, OverlayStyle::Numeric) => (184., 48.),
+        (_, OverlayStyle::Glass) => (240., 58.),
+    }
+}
+
+#[derive(Default, Clone, Copy, PartialEq)]
+pub(crate) enum Sample {
+    Live,
+    #[default]
+    Muted,
+    Idle,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PlacementDrag {
+    start: gpui::Point<gpui::Pixels>,
+    initial: [f32; 2],
+    current: [f32; 2],
+}
+
+fn placement(fraction: [f32; 2], travel: [f32; 2]) -> (crate::OverlayCorner, [u16; 2]) {
+    use crate::OverlayCorner::*;
+    let corner = match fraction.map(|n| n > 0.5) {
+        [false, false] => TopLeft,
+        [true, false] => TopRight,
+        [false, true] => BottomLeft,
+        [true, true] => BottomRight,
+    };
+    let offsets = std::array::from_fn(|i| {
+        let edge = fraction[i].min(1. - fraction[i]);
+        (edge * travel[i])
+            .round()
+            .clamp(0., f32::from(OverlaySettings::MAX_OFFSET)) as u16
+    });
+    (corner, offsets)
+}
+
+pub(crate) fn inline_preview(
+    settings: OverlaySettings,
+    sample: Sample,
+    sample_balance: u8,
+    drag: Option<PlacementDrag>,
+    window: &Window,
+    cx: &mut Context<Preview>,
+) -> impl IntoElement {
+    let content = if sample == Sample::Idle {
+        Content::MutedMic
+    } else {
+        Content::BalanceAndMic
+    };
+    let (w, h) = dimensions_for(content, settings.style);
+    let screen = window
+        .display(cx)
+        .map_or(window.viewport_size(), |d| d.visible_bounds().size);
+    let travel = [
+        (f32::from(screen.width) - w).max(1.),
+        (f32::from(screen.height) - h).max(1.),
+    ];
+    let edges = settings.corner.far_edges();
+    let fraction = drag.map(PlacementDrag::fraction).unwrap_or_else(|| {
+        std::array::from_fn(|i| {
+            let gap = (f32::from(settings.offsets[i]) / travel[i]).min(1.);
+            if edges[i] { 1. - gap } else { gap }
+        })
+    });
+    let finish = move |this: &mut Preview,
+                       _: &gpui::MouseUpEvent,
+                       _: &mut Window,
+                       cx: &mut Context<Preview>| {
+        if let Some(drag) = this.overlay_drag.take()
+            && drag.initial != drag.current
+        {
+            let (corner, offsets) = placement(drag.current, travel);
+            this.set_overlay(
+                OverlaySettings {
+                    corner,
+                    offsets,
+                    ..this.overlay
+                },
+                cx,
+            );
+            cx.notify();
+        }
+    };
+    let size = std::rc::Rc::new(std::cell::Cell::new([1., 1.]));
+    let measured = size.clone();
+    let sample_box = div()
+        .id("drag-overlay")
+        .absolute()
+        .w(px(w))
+        .h(px(h))
+        .cursor_pointer()
+        .left(gpui::relative(fraction[0]))
+        .top(gpui::relative(fraction[1]))
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, _, _| {
+                this.overlay_drag = Some(PlacementDrag {
+                    start: event.position,
+                    initial: fraction,
+                    current: fraction,
+                });
+            }),
+        )
+        .child(overlay_body(
+            settings,
+            content,
+            (Some(sample_balance), Some(sample != Sample::Live)),
+        ));
+    div()
+        .id("overlay-landscape")
+        .relative()
+        .overflow_hidden()
+        .rounded_lg()
+        .h(px(128.))
+        .flex_none()
+        .child(crate::studio::layer("landscape.png", 0.5, 0.5, 1., 1.))
+        .child(
+            div()
+                .absolute()
+                .left_1()
+                .top_1()
+                .right(px(w + 4.))
+                .bottom(px(h + 4.))
+                .child(
+                    gpui::canvas(
+                        move |bounds, _, _| {
+                            measured.set([
+                                f32::from(bounds.size.width).max(1.),
+                                f32::from(bounds.size.height).max(1.),
+                            ])
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+                .child(sample_box),
+        )
+        .on_mouse_move(
+            cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
+                let Some(drag) = &mut this.overlay_drag else {
+                    return;
+                };
+                if event.pressed_button != Some(gpui::MouseButton::Left) {
+                    this.overlay_drag = None;
+                    cx.notify();
+                    return;
+                }
+                let delta = event.position - drag.start;
+                let shifts = [f32::from(delta.x), f32::from(delta.y)];
+                drag.current = std::array::from_fn(|i| {
+                    (drag.initial[i] + shifts[i] / size.get()[i]).clamp(0., 1.)
+                });
+                cx.notify();
+            }),
+        )
+        .on_mouse_up(gpui::MouseButton::Left, cx.listener(finish))
+        .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(finish))
+}
+
+impl PlacementDrag {
+    fn fraction(self) -> [f32; 2] {
+        self.current
+    }
+}
+
+#[test]
+fn overlay_drag_uses_nearest_corner_and_clamps_large_displays() {
+    use crate::OverlayCorner::*;
+    assert!(matches!(
+        placement([0.75, 0.1], [800., 500.]),
+        (TopRight, [200, 50])
+    ));
+    assert!(matches!(
+        placement([0., 1.], [800., 500.]),
+        (BottomLeft, [0, 0])
+    ));
+    assert_eq!(placement([0.5, 0.5], [10000., 10000.]).1, [4096, 4096]);
+}
+
 impl Render for Overlay {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.view.read(cx);
-        let (balance, muted) = if self.content == Content::Preview {
-            (Some(7), Some(true))
-        } else {
-            state.headset_controls
-        };
-        let opacity = f32::from(state.overlay.opacity) / f32::from(OverlaySettings::MAX_OPACITY);
-        let translucent = state.overlay.opacity < OverlaySettings::default().opacity;
-        let amber = rgb(MODE_PAUSED);
-        let panel = |panel: gpui::Div| {
-            panel
-                .rounded_lg()
-                .border_1()
-                .border_color(rgb(SAGE).alpha(0.35))
-                .bg(rgb(DEEP).alpha(opacity))
-        };
-        let mic = div()
-            .id("overlay-mic")
-            .role(Role::Status)
-            .aria_label(match muted {
-                Some(true) => "Mic muted",
-                Some(false) => "Mic on",
-                None => "Mic status unknown",
-            })
-            .flex_none()
-            .size(px(26.))
-            .rounded_md()
-            .flex()
-            .items_center()
-            .justify_center()
-            .when(translucent || muted == Some(true), |chip| {
-                let backdrop = if translucent {
-                    let dark = rgb(DEEP).alpha(0.85);
-                    if muted == Some(true) {
-                        dark.blend(amber.alpha(0.23))
-                    } else {
-                        dark
-                    }
-                } else {
-                    amber.alpha(0.23)
-                };
-                chip.bg(backdrop)
-            })
-            .child(
-                icon(if muted == Some(true) { MIC_MUTED } else { MIC }, 16.)
-                    .text_color(if muted == Some(true) {
-                        amber
-                    } else {
-                        rgb(DUST)
-                    })
-                    .opacity(if muted.is_none() { 0.35 } else { 1. }),
-            );
-        let row = div().size_full().flex().items_center().gap_2();
-        if self.content == Content::MutedMic {
-            return panel(row.justify_center()).child(mic);
-        }
+        overlay_body(
+            OverlaySettings {
+                style: self.style,
+                ..state.overlay
+            },
+            self.content,
+            if matches!(self.content, Content::Preview | Content::PreviewBadge) {
+                (
+                    Some(state.sample_balance()),
+                    Some(state.overlay_sample != Sample::Live),
+                )
+            } else {
+                state.headset_controls
+            },
+        )
+    }
+}
 
-        let meter = balance_status(balance)
-            .flex()
-            .flex_1()
-            .items_center()
-            .gap_2()
-            .when(translucent, |meter| {
-                meter.rounded_md().px_1().py_1().bg(rgb(DEEP).alpha(0.85))
-            });
-        let meter = match self.style {
-            OverlayStyle::Classic => meter
-                .child(icon(GAME, 16.))
-                .child(balance_blocks(balance, px(2.)))
-                .child(icon(CHAT, 16.)),
-            OverlayStyle::Compact | OverlayStyle::Split => meter
+fn overlay_body(
+    settings: OverlaySettings,
+    content: Content,
+    controls: (Option<u8>, Option<bool>),
+) -> gpui::Div {
+    let (balance, muted) = controls;
+    let opacity = f32::from(settings.opacity) / f32::from(OverlaySettings::MAX_OPACITY);
+    let translucent = settings.opacity < OverlaySettings::default().opacity;
+    let amber = rgb(MODE_PAUSED);
+    let glass = settings.style == OverlayStyle::Glass;
+    let panel = |panel: gpui::Div| {
+        panel
+            .rounded_lg()
+            .border_1()
+            .border_color(if glass {
+                rgb(SAGE).alpha(0.55)
+            } else {
+                rgb(DUST).alpha(0.24)
+            })
+            .bg(rgb(DEEP).alpha(opacity))
+            .when(glass, |d| d.rounded_xl())
+    };
+    let mic = div()
+        .id("overlay-mic")
+        .role(Role::Status)
+        .aria_label(match muted {
+            Some(true) => "Mic muted",
+            Some(false) => "Mic on",
+            None => "Mic status unknown",
+        })
+        .flex_none()
+        .size(px(26.))
+        .rounded_md()
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(translucent || muted == Some(true), |chip| {
+            let backdrop = if translucent {
+                let dark = rgb(DEEP).alpha(0.85);
+                if muted == Some(true) {
+                    dark.blend(amber.alpha(0.23))
+                } else {
+                    dark
+                }
+            } else {
+                amber.alpha(0.23)
+            };
+            chip.bg(backdrop)
+        })
+        .child(
+            icon(if muted == Some(true) { MIC_MUTED } else { MIC }, 16.)
+                .text_color(if muted == Some(true) {
+                    amber
+                } else {
+                    rgb(DUST)
+                })
+                .opacity(if muted.is_none() { 0.35 } else { 1. }),
+        );
+    let row = div()
+        .size_full()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_color(rgb(DUST));
+    if matches!(content, Content::MutedMic | Content::PreviewBadge) {
+        return panel(row.justify_center()).child(mic);
+    }
+
+    let meter = balance_status(balance)
+        .flex()
+        .flex_1()
+        .items_center()
+        .gap_2()
+        .when(translucent, |meter| {
+            meter.rounded_md().px_1().py_1().bg(rgb(DEEP).alpha(0.85))
+        });
+    let meter = match settings.style {
+        OverlayStyle::Classic => meter
+            .child(icon(GAME, 16.))
+            .child(balance_blocks(balance, px(2.)))
+            .child(icon(CHAT, 16.)),
+        OverlayStyle::Compact | OverlayStyle::Split => meter
+            .justify_center()
+            .child(icon(GAME, 14.))
+            .child(
+                div()
+                    .relative()
+                    .w(px(72.))
+                    .h(px(4.))
+                    .rounded_md()
+                    .bg(rgb(DUST).alpha(0.25))
+                    .children(balance.map(|step| {
+                        div()
+                            .absolute()
+                            .left(px(f32::from(step.min(20)) * 3.4))
+                            .top(px(-1.))
+                            .w(px(4.))
+                            .h(px(6.))
+                            .rounded_sm()
+                            .bg(rgb(SAGE))
+                    })),
+            )
+            .child(icon(CHAT, 14.)),
+        OverlayStyle::Glass => {
+            let value = |game: bool| {
+                balance.map_or_else(
+                    || "—".to_owned(),
+                    |step| {
+                        let chat = step.min(20) * 5;
+                        format!("{}%", if game { 100 - chat } else { chat })
+                    },
+                )
+            };
+            meter
+                .flex_col()
                 .justify_center()
-                .child(icon(GAME, 14.))
+                .gap_1()
                 .child(
                     div()
-                        .relative()
-                        .w(px(72.))
-                        .h(px(4.))
-                        .rounded_md()
-                        .bg(rgb(DUST).alpha(0.25))
-                        .children(balance.map(|step| {
+                        .flex()
+                        .w_full()
+                        .justify_between()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(format!("Game {}", value(true)))
+                        .child(format!("{} Chat", value(false))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .w_full()
+                        .items_center()
+                        .gap(px(2.))
+                        .children((0..=20).map(|i| {
+                            let marker = balance == Some(20 - i);
                             div()
-                                .absolute()
-                                .left(px(f32::from(step.min(20)) * 3.4))
-                                .top(px(-1.))
-                                .w(px(4.))
-                                .h(px(6.))
+                                .flex_1()
                                 .rounded_sm()
-                                .bg(rgb(SAGE))
+                                .h(px(if marker { 14. } else { 6. }))
+                                .bg(if marker {
+                                    rgb(DUST)
+                                } else if balance.is_some_and(|v| v < 20 - i) {
+                                    rgb(SAGE)
+                                } else {
+                                    rgb(DUST).alpha(0.25)
+                                })
                         })),
                 )
-                .child(icon(CHAT, 14.)),
-            OverlayStyle::Numeric => {
-                // Each dial step is 5% of its range, increasing toward Chat.
-                let chat = balance.map(|step| step.min(20) * 5);
-                let game = chat.map(|value| 100 - value);
-                meter
-                    .justify_around()
-                    .children([("Game", game), ("Chat", chat)].map(|(label, value)| {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .text_color(rgb(DUST))
-                            .child(div().text_base().child(
-                                value.map_or_else(|| "—".into(), |value| format!("{value}%")),
-                            ))
-                            .child(div().text_xs().child(label))
-                    }))
-            }
-        };
-        if self.style == OverlayStyle::Split {
-            row.child(panel(div().h_full().flex().flex_1().items_center().px_2()).child(meter))
-                .child(panel(div().h_full().flex().items_center().px_2()).child(mic))
-        } else {
-            panel(row.px_2()).child(meter).child(mic)
         }
+        OverlayStyle::Numeric => {
+            // Each dial step is 5% of its range, increasing toward Chat.
+            let chat = balance.map(|step| step.min(20) * 5);
+            let game = chat.map(|value| 100 - value);
+            meter
+                .justify_around()
+                .children([("Game", game), ("Chat", chat)].map(|(label, value)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .text_color(rgb(DUST))
+                        .child(
+                            div()
+                                .text_base()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(SAGE))
+                                .child(
+                                    value.map_or_else(|| "—".into(), |value| format!("{value}%")),
+                                ),
+                        )
+                        .child(div().text_xs().child(label))
+                }))
+        }
+    };
+    if settings.style == OverlayStyle::Split {
+        row.child(panel(div().h_full().flex().flex_1().items_center().px_2()).child(meter))
+            .child(panel(div().h_full().flex().items_center().px_2()).child(mic))
+    } else {
+        panel(row.px_2()).child(meter).child(mic)
     }
 }

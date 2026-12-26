@@ -11,6 +11,7 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 mod overlay;
+pub(crate) use overlay::{PlacementDrag, Sample, inline_preview};
 mod panel;
 
 pub(crate) async fn run_overlay_preview(cx: &mut gpui::AsyncApp, view: &Entity<Preview>) {

@@ -3,6 +3,10 @@ use std::cell::Cell;
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Theme {
     #[default]
+    Nightfall,
+    Juniper,
+    Porcelain,
+    Carbon,
     Segue,
     DeepSea,
     MidnightPurple,
@@ -13,7 +17,11 @@ pub(crate) enum Theme {
 }
 
 impl Theme {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 11] = [
+        Self::Nightfall,
+        Self::Juniper,
+        Self::Porcelain,
+        Self::Carbon,
         Self::Segue,
         Self::DeepSea,
         Self::MidnightPurple,
@@ -25,6 +33,10 @@ impl Theme {
 
     pub const fn id(self) -> &'static str {
         match self {
+            Self::Nightfall => "nightfall",
+            Self::Juniper => "juniper",
+            Self::Porcelain => "porcelain",
+            Self::Carbon => "carbon",
             Self::Segue => "segue",
             Self::DeepSea => "deep-sea",
             Self::MidnightPurple => "midnight-purple",
@@ -37,6 +49,10 @@ impl Theme {
 
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Nightfall => "Nightfall",
+            Self::Juniper => "Juniper",
+            Self::Porcelain => "Porcelain",
+            Self::Carbon => "Carbon",
             Self::Segue => "Segue",
             Self::DeepSea => "Deep Sea",
             Self::MidnightPurple => "Midnight Purple",
@@ -62,6 +78,18 @@ impl Theme {
     // Surface, raised surface, accent, text, control, border, control hover, scrim.
     pub const fn colors(self) -> [u32; 8] {
         match self {
+            Self::Nightfall => [
+                0x10151f, 0x1c2534, 0x89cbff, 0xeef4ff, 0x25394d, 0x40546a, 0x31485e, 0x070d16,
+            ],
+            Self::Juniper => [
+                0x101d1b, 0x1b302c, 0x8ce1b5, 0xeff8f2, 0x23443b, 0x416458, 0x305246, 0x071310,
+            ],
+            Self::Porcelain => [
+                0xf4f3ee, 0xfffffb, 0x2856b3, 0x202a39, 0xe2e9f4, 0xb5c2d4, 0xd2def1, 0x101827,
+            ],
+            Self::Carbon => [
+                0x151617, 0x242628, 0xe4ef78, 0xf7f6ee, 0x363a2e, 0x505344, 0x434835, 0x080909,
+            ],
             Self::Segue => [
                 0x203c34, 0x344e41, 0xa3b18a, 0xdad7cd, 0x3a5a40, 0x588157, 0x406449, 0x071711,
             ],
@@ -89,5 +117,5 @@ impl Theme {
 
 thread_local! {
     // All Segue windows share one preference and render on the GPUI thread.
-    static ACTIVE: Cell<Theme> = const { Cell::new(Theme::Segue) };
+    static ACTIVE: Cell<Theme> = const { Cell::new(Theme::Nightfall) };
 }

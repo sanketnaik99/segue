@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{Animation, AnimationExt, Div, img};
+use gpui::{Animation, AnimationExt, Div};
 use std::time::Duration;
 
 fn reveal(
@@ -20,16 +20,21 @@ fn reveal(
 }
 use headset_switcher::Device;
 mod mic_headset;
+pub(crate) use mic_headset::Comparison;
 mod picker;
 pub use picker::Picker;
+pub const SIDEBAR_WIDTH: f32 = 174.;
 
 #[derive(Default, Clone, Copy, PartialEq)]
 pub enum Panel {
     #[default]
     Outputs,
     Roles,
+    Equalizer,
     Microphone,
     Headset,
+    #[cfg(windows)]
+    Overlay,
     Preferences,
 }
 
@@ -145,12 +150,13 @@ impl Preview {
     pub fn open_panel(&mut self, panel: Panel) {
         self.details = true;
         self.panel = panel;
+        self.eq_drag = None;
         self.picker = None;
         self.theme_dropdown_open = false;
         #[cfg(windows)]
         {
-            self.overlay_style_open = false;
             self.overlay_adjustment_edit = None;
+            self.overlay_drag = None;
             self.overlay_preview_until = None;
         }
     }
@@ -189,107 +195,147 @@ impl Preview {
         cx.notify()
     }
 
-    pub fn settings(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub fn sidebar(
+        &self,
+        details: bool,
+        can_return: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        use studio::controls::*;
         let mut rail = div()
-            .w(px(190.))
+            .id("navigation")
+            .overflow_y_scroll()
+            .w(px(SIDEBAR_WIDTH))
             .flex_none()
             .flex()
             .flex_col()
-            .p_4()
-            .gap_2()
-            .bg(rgb(DEEP))
-            .child(
-                caption()
-                    .mt_2()
-                    .mb_2()
-                    .text_color(rgb(SAGE))
-                    .child("S E T T I N G S"),
-            );
-        for (id, title, panel) in [
-            ("outputs", "Audio outputs", Panel::Outputs),
-            ("roles", "Output details", Panel::Roles),
-            ("microphone", "Microphone", Panel::Microphone),
-            ("headset", "Headset", Panel::Headset),
-            ("prefs", "Preferences", Panel::Preferences),
+            .p_3()
+            .gap_1()
+            .border_r_1()
+            .border_color(rgb(FERN).alpha(0.55));
+        for (id, title, symbol, target) in [
+            ("nav-overview", "Overview", OVERVIEW, None),
+            ("outputs", "Outputs", OUTPUTS, Some(Panel::Outputs)),
+            ("roles", "Output details", NEXT, Some(Panel::Roles)),
+            ("equalizer", "Equalizer", EQUALIZER, Some(Panel::Equalizer)),
+            ("microphone", "Microphone", MIC, Some(Panel::Microphone)),
+            ("headset", "Headset", HEADSET, Some(Panel::Headset)),
+            #[cfg(windows)]
+            ("overlay-page", "Overlay", OVERLAY, Some(Panel::Overlay)),
+            ("prefs", "Preferences", GEAR, Some(Panel::Preferences)),
         ] {
+            if target.is_none() && !can_return {
+                continue;
+            }
+            if target == Some(Panel::Preferences) {
+                rail = rail.child(div().flex_1());
+                if let Some(version) = &self.headset_info.firmware_version
+                    && matches!(self.snapshot, Some(Ok((_, ConnectionState::Connected))))
+                {
+                    rail = rail.child(
+                        caption()
+                            .px_3()
+                            .py_2()
+                            .text_color(rgb(SAGE))
+                            .child(format!("FW {version}")),
+                    );
+                }
+            }
+            let active = target == details.then_some(self.panel);
+            let color = if active { SAGE } else { DUST };
             rail = rail.child(
-                styled_button(
-                    id,
-                    title,
-                    if self.panel == panel {
-                        ButtonStyle::Selected
-                    } else {
-                        ButtonStyle::Quiet
-                    },
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.open_panel(panel);
-                    cx.notify()
-                })),
+                interactive(control_frame(id), SAGE)
+                    .role(gpui::Role::Button)
+                    .aria_label(title)
+                    .tab_index(0)
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py(px(if self.appearance.compact { 6. } else { 10. }))
+                    .text_color(rgb(color))
+                    .when(active, |r| r.bg(rgb(SAGE).alpha(0.14)))
+                    .hover(|s| s.bg(rgb(SAGE).alpha(0.2)))
+                    .child(icon(symbol, 17.).text_color(rgb(color)))
+                    .child(title)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(panel) = target {
+                            this.open_panel(panel)
+                        } else {
+                            this.open_panel(Panel::Outputs);
+                            this.details = false;
+                        }
+                        cx.notify()
+                    })),
             );
         }
+        rail
+    }
+
+    pub fn settings(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let data = self.snapshot.as_ref().and_then(|r| r.as_ref().ok());
-        let status = match data.map(|(_, l)| l) {
-            Some(ConnectionState::Connected) => "Headset connected",
-            Some(ConnectionState::Disconnected) => "Headset disconnected",
-            Some(ConnectionState::Unknown) => "Link unknown",
-            None => "Checking devices",
-        };
-        let firmware = self
-            .headset_info
-            .firmware_version
-            .as_ref()
-            .map(|ver| format!("FW {ver}"));
-        rail = rail
-            .child(div().flex_1())
-            .child(img(raster("headset", 144., window)).w_full().h(px(144.)))
-            .child(div().text_center().text_sm().child(status))
-            .when_some(firmware, |rail, ver| {
-                rail.child(
-                    div()
-                        .text_center()
-                        .text_xs()
-                        .text_color(rgb(SAGE))
-                        .child(ver),
-                )
-            });
         let page = div()
             .id(("settings-page", self.panel as usize))
+            .bg(self.finish().workspace())
             .flex_1()
             .min_w_0()
             .overflow_y_scroll()
-            .p_6();
+            .p(px(if self.appearance.compact { 14. } else { 24. }));
         let link = data.map(|(_, l)| *l);
-        let body = if self.panel == Panel::Preferences {
-            self.preferences(cx)
-        } else if self.panel == Panel::Microphone {
-            self.microphone_page(link, cx)
-        } else if self.panel == Panel::Headset {
-            self.headset_page(link, cx)
-        } else if let Some((p, link)) = data {
-            let choices = self
-                .draft
-                .clone()
-                .unwrap_or_else(|| suggestions(p, &self.selected));
-            if self.panel == Panel::Roles {
-                roles(p, *link, &choices)
-            } else {
-                self.outputs(p, *link, &choices, cx)
+        let body = match self.panel {
+            Panel::Equalizer => self.equalizer_page(link, cx),
+            #[cfg(windows)]
+            Panel::Overlay => div()
+                .child(heading(
+                    "Overlay",
+                    "Show Game/Chat balance changes in games and keep a badge visible while muted.",
+                ))
+                .child(
+                    preference_switch("overlay", "Game/Chat overlay", self.overlay.enabled)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.set_overlay(
+                                OverlaySettings {
+                                    enabled: !this.overlay.enabled,
+                                    ..this.overlay
+                                },
+                                cx,
+                            )
+                        })),
+                )
+                .child(self.overlay_preferences(window, cx))
+                .children(self.overlay_error.clone()),
+            _ => {
+                if self.panel == Panel::Preferences {
+                    self.preferences(cx)
+                } else if self.panel == Panel::Microphone {
+                    self.microphone_page(cx)
+                } else if self.panel == Panel::Headset {
+                    self.headset_page(link, window, cx)
+                } else if let Some((p, link)) = data {
+                    let choices = self
+                        .draft
+                        .clone()
+                        .unwrap_or_else(|| suggestions(p, &self.selected));
+                    if self.panel == Panel::Roles {
+                        roles(p, *link, &choices)
+                    } else {
+                        self.outputs(p, *link, &choices, cx)
+                    }
+                } else {
+                    let error = self.snapshot.as_ref().and_then(|s| s.as_ref().err());
+                    heading(
+                        "Audio outputs",
+                        error.map_or("Reading playback devices…".into(), |e| {
+                            format!("Playback unavailable. {e}")
+                        }),
+                    )
+                }
             }
-        } else {
-            let error = self.snapshot.as_ref().and_then(|s| s.as_ref().err());
-            heading(
-                "Audio outputs",
-                error.map_or("Reading playback devices…".into(), |e| {
-                    format!("Playback unavailable. {e}")
-                }),
-            )
         };
         div()
             .flex()
             .flex_1()
             .min_h_0()
-            .child(rail)
             .relative()
             .child(page.child(reveal(
                 body,
@@ -436,72 +482,6 @@ impl Preview {
     }
 
     #[cfg(windows)]
-    fn overlay_style_dropdown(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let active = self.overlay.style;
-        let expanded = self.overlay_style_open;
-        div()
-            .id("overlay-style-dropdown")
-            .max_w(px(360.))
-            .child(
-                device_field("overlay-style-trigger", expanded)
-                    .track_focus(self.overlay_style_focus.as_ref().unwrap())
-                    .aria_label(format!("Overlay style, {}", active.label()))
-                    .aria_expanded(expanded)
-                    .child(div().flex_1().child(active.label()))
-                    .child(if expanded { "▴" } else { "▾" })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.overlay_style_open = !this.overlay_style_open;
-                        cx.notify();
-                    })),
-            )
-            .when(expanded, |dropdown| {
-                dropdown
-                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.overlay_style_open = false;
-                        cx.notify();
-                    }))
-                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                        if event.keystroke.key == "escape" {
-                            this.overlay_style_open = false;
-                            window.focus(this.overlay_style_focus.as_ref().unwrap(), cx);
-                            cx.stop_propagation();
-                            cx.notify();
-                        }
-                    }))
-                    .child(
-                        div()
-                            .id("overlay-style-options")
-                            .role(gpui::Role::ListBox)
-                            .aria_label("Overlay styles")
-                            .mt_1()
-                            .p_1()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(rgb(FERN))
-                            .bg(rgb(DEEP))
-                            .children(OverlayStyle::ALL.map(|style| {
-                                device_option(style.label(), style == active, true)
-                                    .aria_label(style.label())
-                                    .tab_index(0)
-                                    .child(style.label())
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.overlay_style_open = false;
-                                        window
-                                            .focus(this.overlay_style_focus.as_ref().unwrap(), cx);
-                                        this.set_overlay(
-                                            OverlaySettings {
-                                                style,
-                                                ..this.overlay
-                                            },
-                                            cx,
-                                        );
-                                    }))
-                            })),
-                    )
-            })
-    }
-
-    #[cfg(windows)]
     fn commit_overlay_adjustment(&mut self, index: usize, cx: &mut Context<Self>) {
         if self.overlay_adjustment_edit.as_ref().map(|edit| edit.0) != Some(index) {
             return;
@@ -619,7 +599,7 @@ impl Preview {
     }
 
     #[cfg(windows)]
-    fn overlay_preferences(&self, cx: &mut Context<Self>) -> Div {
+    fn overlay_preferences(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let settings = self.overlay;
         let corners = [
             (OverlayCorner::TopLeft, "overlay-top-left", "Top left"),
@@ -642,6 +622,33 @@ impl Preview {
         } else {
             "Top offset"
         };
+        let samples = [
+            ("Mic on", tray::Sample::Live),
+            ("Muted", tray::Sample::Muted),
+            ("Mute badge", tray::Sample::Idle),
+        ];
+        let sample_controls = action_row()
+            .flex_wrap()
+            .child(caption().child("Sample"))
+            .children(samples.map(|(label, sample)| {
+                let active = self.overlay_sample == sample;
+                let style = if active {
+                    ButtonStyle::Selected
+                } else {
+                    ButtonStyle::Quiet
+                };
+                styled_button(label, label, style)
+                    .py_1()
+                    .aria_toggled(if active {
+                        gpui::Toggled::True
+                    } else {
+                        gpui::Toggled::False
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.overlay_sample = sample;
+                        cx.notify()
+                    }))
+            }));
         let adjusters = [
             (
                 horizontal,
@@ -667,14 +674,76 @@ impl Preview {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().child("Overlay style"))
-            .child(self.overlay_style_dropdown(cx))
-            .child(div().child("Screen corner"))
             .child(
-                div()
-                    .flex()
+                action_row()
                     .flex_wrap()
-                    .gap_2()
+                    .children(OverlayStyle::ALL.map(|style| {
+                        let selected = style == settings.style;
+                        styled_button(
+                            style.label(),
+                            style.label(),
+                            if selected {
+                                ButtonStyle::Selected
+                            } else {
+                                ButtonStyle::Secondary
+                            },
+                        )
+                        .aria_toggled(if selected {
+                            gpui::Toggled::True
+                        } else {
+                            gpui::Toggled::False
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_overlay(
+                                OverlaySettings {
+                                    style,
+                                    ..this.overlay
+                                },
+                                cx,
+                            )
+                        }))
+                    })),
+            )
+            .child(tray::inline_preview(
+                settings,
+                self.overlay_sample,
+                self.sample_balance(),
+                self.overlay_drag,
+                window,
+                cx,
+            ))
+            .child(
+                sample_controls.when(self.overlay_sample != tray::Sample::Idle, |row| {
+                    row.child(div().flex_1())
+                        .child(
+                            caption().child(format!("Game {}%", (20 - self.sample_balance()) * 5)),
+                        )
+                        .children([("sample-minus", "−", 1i8), ("sample-plus", "+", -1)].map(
+                            |(id, label, step)| {
+                                button(id, label)
+                                    .px_2()
+                                    .py_1()
+                                    .aria_label(if step > 0 {
+                                        "Decrease sample Game share"
+                                    } else {
+                                        "Increase sample Game share"
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.overlay_sample_step = Some(
+                                            this.sample_balance()
+                                                .saturating_add_signed(step)
+                                                .min(20),
+                                        );
+                                        cx.notify();
+                                    }))
+                            },
+                        ))
+                }),
+            )
+            .child(
+                action_row()
+                    .flex_wrap()
+                    .child("Screen corner")
                     .children(corners.map(|(corner, id, label)| {
                         let selected = corner == settings.corner;
                         styled_button(
@@ -702,51 +771,65 @@ impl Preview {
                         }))
                     })),
             )
-            .child(div().child("Shift-click to adjust by 10."))
-            .children(adjusters.into_iter().enumerate().map(
-                |(index, (label, unit, value, ids))| {
-                    let [decrease, increase] = [-1, 1].map(|direction| {
-                        let (id, symbol, action) = if direction < 0 {
-                            (ids[0], "−", "Decrease")
-                        } else {
-                            (ids[1], "+", "Increase")
-                        };
-                        button(id, symbol)
-                            .aria_label(format!("{action} {label}"))
-                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
-                                let mut next = this.overlay;
-                                let (field, range) = next.adjustment(index);
-                                let step = if event.modifiers().shift { 10 } else { 1 };
-                                let value = field
-                                    .saturating_add_signed(direction * step)
-                                    .clamp(*range.start(), *range.end());
-                                if value != *field {
-                                    *field = value;
-                                    this.set_overlay(next, cx);
-                                }
-                            }))
-                    });
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(div().flex_1().child(label))
-                        .child(decrease)
-                        .child(self.overlay_adjustment_field(index, label, unit, value, cx))
-                        .child(increase)
-                },
-            ))
+            .child(
+                caption()
+                    .text_color(rgb(SAGE))
+                    .child("Drag the sample to position it. Shift-click to adjust by 10."),
+            )
+            .child(
+                action_row()
+                    .flex_wrap()
+                    .children(adjusters.into_iter().enumerate().map(
+                        |(index, (label, unit, value, ids))| {
+                            let [decrease, increase] = [-1, 1].map(|direction| {
+                                let (id, symbol, action) = if direction < 0 {
+                                    (ids[0], "−", "Decrease")
+                                } else {
+                                    (ids[1], "+", "Increase")
+                                };
+                                button(id, symbol)
+                                    .aria_label(format!("{action} {label}"))
+                                    .on_click(cx.listener(
+                                        move |this, event: &gpui::ClickEvent, _, cx| {
+                                            let mut next = this.overlay;
+                                            let (field, range) = next.adjustment(index);
+                                            let step = if event.modifiers().shift { 10 } else { 1 };
+                                            let value = field
+                                                .saturating_add_signed(direction * step)
+                                                .clamp(*range.start(), *range.end());
+                                            if value != *field {
+                                                *field = value;
+                                                this.set_overlay(next, cx);
+                                            }
+                                        },
+                                    ))
+                            });
+                            div()
+                                .flex_1()
+                                .min_w(px(210.))
+                                .child(caption().child(label))
+                                .child(
+                                    action_row()
+                                        .mt_1()
+                                        .child(decrease)
+                                        .child(self.overlay_adjustment_field(
+                                            index, label, unit, value, cx,
+                                        ))
+                                        .child(increase),
+                                )
+                        },
+                    )),
+            )
             .child(
                 action_row()
                     .flex_wrap()
                     .child(
-                        button("overlay-preview", "Preview overlay").on_click(cx.listener(
-                            |this, _, _, cx| {
+                        styled_button("overlay-preview", "Preview overlay", ButtonStyle::Primary)
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.overlay_preview_until =
                                     Some(std::time::Instant::now() + Duration::from_secs(8));
                                 cx.notify();
-                            },
-                        )),
+                            })),
                     )
                     .child(
                         button("overlay-reset", "Reset overlay appearance").on_click(cx.listener(
@@ -765,15 +848,93 @@ impl Preview {
     }
 
     fn preferences(&self, cx: &mut Context<Self>) -> Div {
+        let finishes = [
+            ("Opaque", Finish::Opaque),
+            ("Soft frost", Finish::SoftFrost),
+            ("Glass", Finish::Glass),
+        ];
+        let finish_controls =
+            action_row()
+                .mt_2()
+                .flex_wrap()
+                .children(finishes.map(|(name, finish)| {
+                    let active = self.appearance.finish == finish;
+                    styled_button(
+                        name,
+                        name,
+                        if active {
+                            ButtonStyle::Selected
+                        } else {
+                            ButtonStyle::Secondary
+                        },
+                    )
+                    .aria_toggled(if active {
+                        gpui::Toggled::True
+                    } else {
+                        gpui::Toggled::False
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_appearance(
+                            Appearance {
+                                finish,
+                                ..this.appearance
+                            },
+                            window,
+                            cx,
+                        )
+                    }))
+                }));
+        let availability = if self.transparency {
+            "Window and tray backgrounds follow this choice."
+        } else {
+            "Transparency is unavailable. Your choice will take effect when Windows allows it."
+        };
         let active = Theme::active();
         let expanded = self.theme_dropdown_open;
         let focus = self.theme_focus.as_ref().unwrap();
         let page = div()
             .child(heading(
                 "Preferences",
-                "Manage how Segue runs in the background.",
+                "Choose an appearance and manage how Segue runs in the background.",
             ))
-            .child(div().text_lg().child("Theme"))
+            .child(div().text_lg().child("Window appearance"))
+            .child(finish_controls)
+            .child(caption().mt_2().text_color(rgb(SAGE)).child(availability))
+            .children(self.appearance_error.clone())
+            .child(div().mt_5().text_lg().child("Theme"))
+            .child(
+                action_row().mt_3().flex_wrap().children(
+                    [
+                        Theme::Nightfall,
+                        Theme::Juniper,
+                        Theme::Porcelain,
+                        Theme::Carbon,
+                    ]
+                    .map(|theme| {
+                        interactive(control_frame(("palette", theme as usize)), SAGE)
+                            .role(gpui::Role::Button)
+                            .aria_label(theme.label())
+                            .tab_index(0)
+                            .flex_1()
+                            .min_w(px(112.))
+                            .p_3()
+                            .bg(rgb(PINE))
+                            .border_color(rgb(if active == theme { SAGE } else { FERN }))
+                            .hover(|s| s.bg(rgb(HUNTER)))
+                            .child(div().flex().gap_1().mb_2().children(
+                                theme.colors()[..4].iter().map(|c| {
+                                    div().flex_1().rounded_sm().h(px(24.)).bg(gpui::rgb(*c))
+                                }),
+                            ))
+                            .child(theme.label())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.theme_dropdown_open = false;
+                                this.set_theme(theme, cx)
+                            }))
+                    }),
+                ),
+            )
+            .child(caption().mt_4().child("All themes"))
             .child(
                 div()
                     .id("theme-dropdown")
@@ -823,6 +984,12 @@ impl Preview {
                                         device_option(theme.id(), theme == active, true)
                                             .aria_label(theme.label())
                                             .tab_index(0)
+                                            .children(theme.colors()[..4].iter().map(|color| {
+                                                div()
+                                                    .size(px(15.))
+                                                    .rounded_sm()
+                                                    .bg(gpui::rgb(*color))
+                                            }))
                                             .child(theme.label())
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 this.theme_dropdown_open = false;
@@ -838,31 +1005,51 @@ impl Preview {
         #[cfg(windows)]
         let page = page
             .child(
+                preference_switch("compact-layout", "Compact spacing", self.appearance.compact)
+                    .mt_3()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.set_appearance(
+                            Appearance {
+                                compact: !this.appearance.compact,
+                                ..this.appearance
+                            },
+                            window,
+                            cx,
+                        )
+                    })),
+            )
+            .child(
+                preference_switch("product-art", "Product artwork", !self.appearance.hide_art)
+                    .mt_3()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.set_appearance(
+                            Appearance {
+                                hide_art: !this.appearance.hide_art,
+                                ..this.appearance
+                            },
+                            window,
+                            cx,
+                        )
+                    })),
+            )
+            .child(
                 preference_switch("startup", "Launch at Windows sign-in", self.startup)
                     .mt_4()
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_startup(cx))),
             )
             .child(div().child("Starts quietly with automatic switching using your saved outputs."))
-            .children(self.startup_error.clone())
-            .child(
-                div()
-                    .mt_6()
-                    .pt_4()
-                    .border_t_1()
-                    .border_color(rgb(FERN))
-                    .child(
-                        preference_switch("overlay", "Game/Chat overlay", self.overlay.enabled)
-                            .on_click(cx.listener(|this, _, _, cx| this.set_overlay(OverlaySettings { enabled: !this.overlay.enabled, ..this.overlay }, cx))),
-                    ),
-            )
-            .child(div().child(
-                "Briefly shows balance changes and keeps the mute badge visible while the mic is muted.",
-            ))
-            .child(self.overlay_preferences(cx))
-            .children(self.overlay_error.clone());
-        page
-    .child(div().mt_6().pt_4().border_t_1().border_color(rgb(FERN)).text_lg().child("System tray"))
-    .child(div().mt_2().child("Closing the window keeps Segue running. Double-click the tray icon to reopen it, or choose Quit to end this session."))
+            .children(self.startup_error.clone());
+        let tray_note = "Closing the window keeps Segue running. Double-click the tray icon to reopen it, or choose Quit to end this session.";
+        page.child(
+            div()
+                .mt_6()
+                .pt_4()
+                .border_t_1()
+                .border_color(rgb(FERN))
+                .text_lg()
+                .child("System tray"),
+        )
+        .child(div().mt_2().child(tray_note))
     }
 }
 
