@@ -5,6 +5,7 @@ const CHECKSUM_INDEX: usize = 62;
 const REPORT_ID: u8 = 0x02;
 const TRANSACTION: u8 = 0x60;
 const HEADSET_DIRECTION: u8 = 0x80;
+pub(crate) const CHARGING_QUERY: u8 = 0x2a;
 pub(crate) const BATTERY_QUERY: u8 = 0x21;
 pub(crate) const BALANCE_QUERY: u8 = 0x5c;
 pub(crate) const MUTE_QUERY: u8 = 0x55;
@@ -515,10 +516,18 @@ fn decode_value(report: &[u8], target: u8, command: u8, kind: u8) -> Option<u8> 
     Some(report[13])
 }
 
-pub(crate) fn decode_battery_reply(report: &[u8]) -> Option<ConnectionState> {
+pub(crate) fn decode_charging_reply(report: &[u8]) -> Option<bool> {
+    match decode_headset_payload(report, CHARGING_QUERY)? {
+        [0] => Some(false),
+        [1] => Some(true),
+        _ => None,
+    }
+}
+
+pub(crate) fn decode_battery_reply(report: &[u8]) -> Option<(ConnectionState, Option<u8>)> {
     match decode_headset_reply(report, BATTERY_QUERY)? {
-        0..=100 => Some(ConnectionState::Connected),
-        0xff => Some(ConnectionState::Disconnected),
+        level @ 0..=100 => Some((ConnectionState::Connected, Some(level))),
+        0xff => Some((ConnectionState::Disconnected, None)),
         _ => None,
     }
 }
@@ -538,16 +547,29 @@ mod tests {
     }
 
     #[test]
+    fn charging_requires_a_valid_single_flag() {
+        assert_eq!(decode_charging_reply(&reply(1)), None);
+        for (value, expected) in [(0, Some(false)), (1, Some(true)), (2, None), (255, None)] {
+            let mut report = reply(value);
+            report[10] = CHARGING_QUERY;
+            report[CHECKSUM_INDEX] ^= BATTERY_QUERY ^ CHARGING_QUERY;
+            assert_eq!(decode_charging_reply(&report), expected);
+            report[CHECKSUM_INDEX] ^= 1;
+            assert_eq!(decode_charging_reply(&report), None);
+        }
+    }
+
+    #[test]
     fn accepts_linked_and_idle_reports() {
         for value in [0, 42, 100] {
             assert_eq!(
                 decode_battery_reply(&reply(value)),
-                Some(ConnectionState::Connected)
+                Some((ConnectionState::Connected, Some(value)))
             );
         }
         assert_eq!(
             decode_battery_reply(&reply(0xff)),
-            Some(ConnectionState::Disconnected)
+            Some((ConnectionState::Disconnected, None))
         );
         assert_eq!(decode_battery_reply(&reply(101)), None);
     }

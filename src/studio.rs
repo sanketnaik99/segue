@@ -7,6 +7,46 @@ use gpui::{ObjectFit, StyledImage, img, relative};
 use std::borrow::Cow;
 pub(crate) use theme::Theme;
 
+pub(crate) fn battery_indicator(n: u8, charging: bool) -> gpui::Div {
+    use style::{MODE_PAUSED, SAGE, rgb};
+    let color = rgb(match n {
+        0..=5 => 0xf47777,
+        6..=10 => 0xf49c58,
+        11..=20 => MODE_PAUSED,
+        _ => SAGE,
+    });
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .text_color(color)
+        .child(battery_symbol(n, color, charging))
+        .child(format!("{n}%"))
+}
+
+pub(crate) fn battery_symbol(n: u8, color: gpui::Rgba, charging: bool) -> gpui::Div {
+    if charging {
+        return div()
+            .flex()
+            .items_center()
+            .child(style::icon(CHARGING, 17.).text_color(color));
+    }
+    div()
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .w(px(21.))
+                .h(px(11.))
+                .border_1()
+                .border_color(color)
+                .rounded(px(2.))
+                .p(px(1.))
+                .child(div().h_full().w(relative(f32::from(n) / 100.)).bg(color)),
+        )
+        .child(div().w(px(2.)).h(px(5.)).bg(color))
+}
+
 pub(crate) fn balance_status(balance: Option<u8>) -> gpui::Stateful<gpui::Div> {
     let label = match balance {
         Some(10) => "Game/Chat balance centered".into(),
@@ -466,6 +506,7 @@ impl Preview {
         let mut view = Self::setup_preview();
         view.selected = ["0", "1", "2"].map(|id| Some(id.into()));
         view.monitor = Some(Default::default());
+        view.battery = Some(78);
         view.headset_controls = (Some(8), Some(true));
         view.apply_synthetic_device_details(false);
         view.update_simulated_playback();
@@ -655,6 +696,7 @@ impl Preview {
         } else {
             scene = scene.child(layer("glow.png", 0.91, 0.5, 0.9, 1.8));
         }
+        let battery = self.battery.filter(|_| link == ConnectionState::Connected);
         let wireless = match link {
             ConnectionState::Connected => "Headset connected",
             ConnectionState::Disconnected => "Headset disconnected",
@@ -704,7 +746,16 @@ impl Preview {
                         action_row()
                             .id("wireless-status")
                             .role(gpui::Role::Status)
-                            .aria_label(wireless)
+                            .aria_label(battery.map_or_else(
+                                || wireless.to_owned(),
+                                |n| {
+                                    if self.charging == Some(true) {
+                                        format!("{wireless}, charging {n}%")
+                                    } else {
+                                        format!("{wireless}, battery {n}%")
+                                    }
+                                },
+                            ))
                             .flex_none()
                             .gap_1()
                             .px_2p5()
@@ -714,10 +765,19 @@ impl Preview {
                             .text_size(px(13.))
                             .child(icon(wireless_icon(link), 15.).text_color(rgb(SAGE)))
                             .child(match link {
+                                ConnectionState::Connected
+                                    if self.charging == Some(true) && battery.is_some() =>
+                                {
+                                    "Charging"
+                                }
+                                ConnectionState::Connected if battery.is_some() => "Connected",
                                 ConnectionState::Connected => "Headset connected",
                                 ConnectionState::Disconnected => "Headset disconnected",
                                 ConnectionState::Unknown => "Link unknown",
-                            }),
+                            })
+                            .children(
+                                battery.map(|n| battery_indicator(n, self.charging == Some(true))),
+                            ),
                     )
                     .when(link == ConnectionState::Connected, |row| {
                         let row = if let Some(thx) = &self.thx_status {

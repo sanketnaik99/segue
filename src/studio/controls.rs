@@ -6,6 +6,8 @@ macro_rules! line_icon {
         concat!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#, $shapes, "</svg>").as_bytes()
     };
 }
+pub(crate) const CHARGING: &[u8] =
+    line_icon!(r#"<path fill="black" d="M14 2 4 14h7l-1 8 10-13h-7z"/>"#);
 pub(crate) const GEAR: &[u8] = line_icon!(
     r#"<path d="M10 2h4l.6 2.6 2.1 1.2 2.6-.7 2 3.5-1.9 1.9v3l1.9 1.9-2 3.5-2.6-.7-2.1 1.2L14 22h-4l-.6-2.6-2.1-1.2-2.6.7-2-3.5 1.9-1.9v-3L2.7 8.6l2-3.5 2.6.7 2.1-1.2Z"/><circle cx="12" cy="12" r="3.4"/>"#
 );

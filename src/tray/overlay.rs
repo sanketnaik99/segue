@@ -17,11 +17,14 @@ pub(super) struct Overlay {
     display: DisplayId,
     content: Content,
     style: OverlayStyle,
+    battery_mute: bool,
     placement: (crate::OverlayCorner, [u16; 2]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Content {
+    Battery(u8, bool),
+    Charging(u8),
     BalanceAndMic,
     MutedMic,
     Preview,
@@ -30,8 +33,145 @@ enum Content {
 
 #[derive(Default)]
 pub(super) struct Pulse {
+    battery: BatteryPulse,
     previous: (Option<u8>, Option<bool>),
     until: Option<Instant>,
+}
+
+#[derive(Default)]
+struct BatteryPulse {
+    linked: bool,
+    warned: [bool; 2],
+    notice: Option<(Instant, bool)>,
+}
+
+impl BatteryPulse {
+    fn update(
+        &mut self,
+        level: Option<u8>,
+        settings: OverlaySettings,
+        now: Instant,
+    ) -> Option<Content> {
+        let Some(n) = level else {
+            self.linked = false;
+            self.notice = None;
+            return None;
+        };
+        let mut seconds = 0;
+        // Keep warnings across reconnects. Rearm only after a three-point recovery.
+        for (warned, (threshold, duration)) in self.warned.iter_mut().zip([(20, 4), (10, 6)]) {
+            if n >= threshold + 3 {
+                *warned = false;
+            }
+            if n <= threshold && !*warned {
+                *warned = true;
+                seconds = duration;
+            }
+        }
+        if seconds > 0 && settings.battery_alerts {
+            self.notice = Some((now + Duration::from_secs(seconds), true));
+        } else if !self.linked && settings.battery_on_connect {
+            self.notice = Some((now + Duration::from_secs(3), false));
+        }
+        self.linked = true;
+        if n < 10 && settings.battery_alerts {
+            // Discard any timed notice so recovery clears the warning immediately.
+            self.notice = None;
+            return Some(Content::Battery(n, true));
+        }
+        let (until, warning) = self.notice?;
+        if now >= until
+            || (warning && (!settings.battery_alerts || n > 20))
+            || (!warning && !settings.battery_on_connect)
+        {
+            self.notice = None;
+            return None;
+        }
+        Some(Content::Battery(n, warning))
+    }
+}
+
+#[test]
+fn battery_notices_expire_and_rearm_after_recovery() {
+    let mut pulse = BatteryPulse::default();
+    let mut now = Instant::now();
+    let settings = OverlaySettings::default();
+    assert_eq!(pulse.update(Some(21), settings, now), None);
+    assert_eq!(
+        pulse.update(Some(20), settings, now),
+        Some(Content::Battery(20, true))
+    );
+    now += Duration::from_secs(4);
+    for level in [Some(20), None, Some(21), Some(20)] {
+        assert_eq!(pulse.update(level, settings, now), None);
+    }
+    for n in [10, 5] {
+        assert_eq!(
+            pulse.update(Some(n), settings, now),
+            Some(Content::Battery(n, true))
+        );
+    }
+    assert_eq!(pulse.update(Some(55), settings, now), None);
+    assert_eq!(
+        pulse.update(Some(19), settings, now),
+        Some(Content::Battery(19, true))
+    );
+}
+
+#[test]
+fn persistent_warning_tracks_live_levels_below_ten() {
+    let mut pulse = BatteryPulse::default();
+    let mut settings = OverlaySettings::default();
+    let mut now = Instant::now();
+    assert_eq!(
+        pulse.update(Some(10), settings, now),
+        Some(Content::Battery(10, true))
+    );
+    now += Duration::from_secs(6);
+    assert_eq!(pulse.update(Some(10), settings, now), None);
+    for n in [9, 9, 5, 0] {
+        now += Duration::from_secs(60);
+        assert_eq!(
+            pulse.update(Some(n), settings, now),
+            Some(Content::Battery(n, true))
+        );
+    }
+    assert_eq!(pulse.update(Some(10), settings, now), None);
+    assert_eq!(
+        pulse.update(Some(9), settings, now),
+        Some(Content::Battery(9, true))
+    );
+    assert_eq!(pulse.update(None, settings, now), None);
+    assert_eq!(
+        pulse.update(Some(9), settings, now),
+        Some(Content::Battery(9, true))
+    );
+    settings.battery_alerts = false;
+    assert_eq!(pulse.update(Some(9), settings, now), None);
+}
+
+#[test]
+fn connection_notice_is_independent_of_warnings() {
+    let mut pulse = BatteryPulse::default();
+    let now = Instant::now();
+    let settings = OverlaySettings {
+        battery_alerts: false,
+        battery_on_connect: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        pulse.update(Some(5), settings, now),
+        Some(Content::Battery(5, false))
+    );
+    assert_eq!(pulse.update(None, settings, now), None);
+    assert_eq!(
+        pulse.update(Some(60), settings, now),
+        Some(Content::Battery(60, false))
+    );
+    assert_eq!(
+        pulse.update(Some(59), settings, now + Duration::from_secs(3)),
+        None
+    );
 }
 
 impl Pulse {
@@ -72,6 +212,48 @@ fn has_status(state: &Preview) -> bool {
         && state.headset_controls != (None, None)
 }
 
+fn preview_content(state: &Preview, now: Instant) -> Option<Content> {
+    use crate::settings::Panel;
+    let until = state.overlay_preview_until?;
+    if !state.details || now >= until {
+        return None;
+    }
+    match state.panel {
+        Panel::Preferences => {
+            let level = if until - now > Duration::from_secs(4) {
+                8
+            } else {
+                5
+            };
+            Some(Content::Battery(level, true))
+        }
+        Panel::Overlay if state.overlay_sample == Sample::Idle => Some(Content::PreviewBadge),
+        Panel::Overlay => Some(Content::Preview),
+        _ => None,
+    }
+}
+
+#[test]
+fn battery_preview_works_offline_and_expires() {
+    use crate::settings::Panel;
+    let mut state = Preview::default();
+    state.open_panel(Panel::Preferences);
+    state.overlay.battery_alerts = false;
+    let now = Instant::now();
+    state.overlay_preview_until = Some(now + Duration::from_secs(8));
+    assert_eq!(
+        preview_content(&state, now),
+        Some(Content::Battery(8, true))
+    );
+    assert_eq!(
+        preview_content(&state, now + Duration::from_secs(4)),
+        Some(Content::Battery(5, true))
+    );
+    assert_eq!(preview_content(&state, now + Duration::from_secs(8)), None);
+    state.open_panel(Panel::Overlay);
+    assert_eq!(preview_content(&state, now), None);
+}
+
 pub(super) fn sync(
     cx: &mut App,
     view: &Entity<Preview>,
@@ -84,12 +266,10 @@ pub(super) fn sync(
     let controls = state.headset_controls;
     let connected = matches!(state.snapshot, Some(Ok((_, ConnectionState::Connected))));
     let now = Instant::now();
-    let preview_requested = state.details
-        && state.panel == crate::settings::Panel::Overlay
-        && state.overlay_preview_until.is_some_and(|until| now < until);
+    let preview = preview_content(state, now);
     let settings_window = windows.iter().find_map(|w| w.downcast::<Preview>());
     let preview_display = settings_window
-        .filter(|_| preview_requested)
+        .filter(|_| preview.is_some())
         .and_then(|handle| {
             handle
                 .update(cx, |_, window, cx| {
@@ -102,7 +282,6 @@ pub(super) fn sync(
                 .flatten()
         });
     let state = view.read(cx);
-    let sample = state.overlay_sample;
     let available = has_status(state)
         && !windows
             .iter()
@@ -113,15 +292,28 @@ pub(super) fn sync(
                 .unwrap_or(false)
         });
     let live_content = pulse.update(controls, connected, available, now);
-    let content = if preview_display.is_some() {
-        Some(if sample == Sample::Idle {
-            Content::PreviewBadge
-        } else {
-            Content::Preview
-        })
+    let state = view.read(cx);
+    let level = if connected && state.automatic() && !state.simulated {
+        state.battery
     } else {
-        live_content
+        None
     };
+    let battery = match (pulse.battery.update(level, settings, now), state.charging) {
+        (Some(Content::Battery(n, _)), Some(true)) => Some(Content::Charging(n)),
+        (other, _) => other,
+    };
+    let content = if preview_display.is_some() {
+        preview
+    } else {
+        match live_content {
+            // Let dial and mute changes show briefly, then restore the warning.
+            Some(Content::BalanceAndMic) => live_content,
+            _ => battery.or(live_content),
+        }
+    };
+    let battery_mute = matches!(content, Some(Content::Battery(..) | Content::Charging(_)))
+        && settings.enabled
+        && controls.1 == Some(true);
     let visible = content.is_some();
     let primary = visible.then(|| cx.primary_display()).flatten();
     let display = preview_display
@@ -134,6 +326,7 @@ pub(super) fn sync(
     if let Some(handle) = windows.into_iter().find_map(|w| w.downcast::<Overlay>()) {
         let _ = handle.update(cx, |overlay, window, _| {
             if content != Some(overlay.content)
+                || battery_mute != overlay.battery_mute
                 || placement != overlay.placement
                 || (overlay.content != Content::MutedMic && settings.style != overlay.style)
                 || display
@@ -148,7 +341,7 @@ pub(super) fn sync(
     let content = content?;
     let display = display?;
     let area = display.visible_bounds();
-    let (width, height) = dimensions_for(content, settings.style);
+    let (width, height) = dimensions_for(content, settings.style, battery_mute);
     let dimensions = size(px(width), px(height));
     let far_edges = settings.corner.far_edges();
     let [x, y] = settings.offsets.map(|offset| px(f32::from(offset)));
@@ -208,6 +401,7 @@ pub(super) fn sync(
                     display: display_id,
                     content,
                     style: settings.style,
+                    battery_mute,
                     placement,
                 }
             })
@@ -285,8 +479,21 @@ fn overlay_requires_opt_in_and_current_headset_status() {
     }
 }
 
-fn dimensions_for(content: Content, style: OverlayStyle) -> (f32, f32) {
+#[test]
+fn compact_battery_reserves_space_for_mute() {
+    for style in OverlayStyle::ALL {
+        for badge in [Content::Battery(8, true), Content::Charging(8)] {
+            assert_eq!(dimensions_for(badge, style, false), (80., 36.));
+            assert_eq!(dimensions_for(badge, style, true), (114., 36.));
+        }
+    }
+}
+
+fn dimensions_for(content: Content, style: OverlayStyle, battery_mute: bool) -> (f32, f32) {
     match (content, style) {
+        (Content::Battery(..) | Content::Charging(_), _) => {
+            (if battery_mute { 114. } else { 80. }, 36.)
+        }
         (Content::MutedMic | Content::PreviewBadge, _) => (44., 38.),
         (_, OverlayStyle::Classic) => (248., 38.),
         (_, OverlayStyle::Compact) => (180., 32.),
@@ -341,7 +548,7 @@ pub(crate) fn inline_preview(
     } else {
         Content::BalanceAndMic
     };
-    let (w, h) = dimensions_for(content, settings.style);
+    let (w, h) = dimensions_for(content, settings.style, false);
     let screen = window
         .display(cx)
         .map_or(window.viewport_size(), |d| d.visible_bounds().size);
@@ -557,6 +764,37 @@ fn overlay_body(
         .items_center()
         .gap_2()
         .text_color(rgb(DUST));
+    if let Content::Battery(level, _) | Content::Charging(level) = content {
+        let charging = matches!(content, Content::Charging(_));
+        let label = match (matches!(content, Content::Battery(_, true)), level) {
+            _ if charging => "Charging",
+            (true, 0..=5) => "Battery critical",
+            (true, _) => "Low battery",
+            _ => "Headset battery",
+        };
+        let color = gpui::rgb(match level {
+            0..=5 => 0xff8585,
+            6..=20 => 0xffca73,
+            _ => 0xffffff,
+        });
+        return panel(row.justify_center())
+            .bg(gpui::rgb(0x0c131d).alpha(opacity))
+            .border_color(gpui::rgb(0xffffff).alpha(0.19))
+            .text_color(gpui::rgb(0xffffff))
+            .child(crate::studio::battery_symbol(level, color, charging))
+            .child(
+                div()
+                    .id("overlay-battery")
+                    .role(Role::Status)
+                    .aria_label(format!("{label} {level}%"))
+                    .text_size(px(15.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(format!("{level}%")),
+            )
+            .when(settings.enabled && muted == Some(true), |row| {
+                row.child(mic)
+            });
+    }
     if matches!(content, Content::MutedMic | Content::PreviewBadge) {
         return panel(row.justify_center()).child(mic);
     }

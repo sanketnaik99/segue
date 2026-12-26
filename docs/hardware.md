@@ -53,7 +53,7 @@ Each wireless endpoint kept the same ID across all five snapshots. Windows liste
 
 ## Receiver status query
 
-The Xbox receiver exposes a vendor HID collection on USB interface 5. A single battery GET (`0x21`) on that collection returned `0xFF` with the headset off and an in-range percentage with the 2.4 GHz link up. The probe interprets the new reply as a link observation and discards the percentage. It reports `Unknown` on failed, invalid, or stale reads. A successful USB enumeration that shows the receiver is absent yields `Disconnected`.
+The Xbox receiver exposes a vendor HID collection on USB interface 5. A single battery GET (`0x21`) on that collection returned `0xFF` with the headset off and an in-range percentage with the 2.4 GHz link up. Segue retains the percentage from the same reply used to observe the link. It reports `Unknown` on failed, invalid, or stale reads. A successful USB enumeration that shows the receiver is absent yields `Disconnected`.
 
 ```powershell
 cargo run --locked --example connection
@@ -68,6 +68,14 @@ The Rust diagnostic reported `Connected` when started with the headset already l
 On December 13, 2026, the user tested the interactive Rust diagnostic with the Xbox receiver. The first sample with the headset off was `Disconnected`. All three power cycles reported `Connected` after linking and `Disconnected` after power-off.
 
 With the headset off, removing and reinserting the receiver each produced `Disconnected`. Turning the headset back on produced `Connected`. With the diagnostic left running across Windows sleep, a fresh sample after resume reported `Connected` with the headset on and `Disconnected` with it off. These checks did not exercise a delayed reply to a query already in progress during sleep.
+
+## Battery observations
+
+On December 26, 2026, the Xbox receiver reported 52% unplugged and 52% with the charging light on. A later sample showed 53%. After the user confirmed unplugging, the reading was 55%. The validated battery replies had a one-byte payload. No distinct charging flag was observed. The 60-second passive capture contained only battery replies, but the unplug time was not confirmed within that window. The percentage update interval remains unverified.
+
+A subsequent test used a separate charging GET (`0x2A`) identified in the [HeadsetControl protocol notes](https://github.com/Sapd/HeadsetControl/issues/661). On this Xbox receiver the validated one-byte reply was 0 unplugged, 1 on two reads with the charging light on, then 0 again after unplugging. The percentage stayed at 52% across plug-in. This verifies the charging flag independently of the percentage. Behavior at full charge and sustained polling with Synapse remain unverified.
+
+With the headset linked, run `cargo run --locked --example connection -- --charging` once per settled state. Check unplugged, charging, then unplugged again. In Segue verify the bolt appears and clears in Overview and the tray without changing playback. An invalid or missing reply means charging is unknown.
 
 ## Routing preview
 

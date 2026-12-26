@@ -250,7 +250,18 @@ impl Render for Panel {
                             .child(
                                 action_row()
                                     .child(icon(wireless_icon(status.wireless), 16.))
-                                    .child(status.link),
+                                    .child(if status.charging {
+                                        "Charging"
+                                    } else if status.battery.is_some() {
+                                        "Connected"
+                                    } else {
+                                        status.link
+                                    })
+                                    .children(
+                                        status
+                                            .battery
+                                            .map(|n| battery_indicator(n, status.charging)),
+                                    ),
                             ),
                     ),
             )

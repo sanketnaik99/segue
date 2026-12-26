@@ -44,6 +44,8 @@ pub(crate) async fn run_overlay_preview(cx: &mut gpui::AsyncApp, view: &Entity<P
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Status {
+    battery: Option<u8>,
+    charging: bool,
     output: &'static str,
     wireless: ConnectionState,
     art: Option<&'static str>,
@@ -51,6 +53,22 @@ struct Status {
     mode: &'static str,
     automatic: bool,
 }
+#[test]
+fn battery_only_appears_for_connected_headsets() {
+    let mut view = Preview::studio_preview();
+    assert!(Status::read(&view).link_label().contains("78%"));
+    assert!(!Status::read(&view).charging);
+    view.charging = Some(true);
+    assert!(Status::read(&view).link_label().contains("78% charging"));
+    for link in [ConnectionState::Unknown, ConnectionState::Disconnected] {
+        view.snapshot.as_mut().unwrap().as_mut().unwrap().1 = link;
+        let status = Status::read(&view);
+        assert_eq!(status.battery, None);
+        assert!(!status.charging);
+        assert!(!status.link_label().contains('%'));
+    }
+}
+
 impl Status {
     fn read(view: &Preview) -> Self {
         let automatic = view.automatic();
@@ -99,12 +117,27 @@ impl Status {
             "Auto-switch on"
         };
         Self {
+            charging: wireless == ConnectionState::Connected
+                && view.battery.is_some()
+                && view.charging == Some(true),
+            battery: view
+                .battery
+                .filter(|_| wireless == ConnectionState::Connected),
             output,
             link,
             mode,
             automatic,
             wireless,
             art,
+        }
+    }
+    fn link_label(self) -> String {
+        match (self.wireless, self.battery) {
+            (ConnectionState::Connected, Some(n)) if self.charging => {
+                format!("Connected | {n}% charging")
+            }
+            (ConnectionState::Connected, Some(n)) => format!("Connected | {n}% battery"),
+            _ => self.link.into(),
         }
     }
     fn control(self) -> &'static str {
@@ -183,11 +216,11 @@ impl Tray {
         } else {
             line.clone()
         });
-        self.link.set_text(status.link);
+        self.link.set_text(status.link_label());
         self.control.set_text(status.control());
         let _ = self
             .icon
-            .set_tooltip(Some(format!("{title}\n{line}\n{}", status.link)));
+            .set_tooltip(Some(format!("{title}\n{line}\n{}", status.link_label())));
     }
 }
 
@@ -357,6 +390,22 @@ pub fn run(
                     .as_ref()
                     .map_or_else(Default::default, |n| n.take());
                 cx.update(|cx| {
+                    let windows = cx.windows();
+                    let overview = !view.read(cx).details && !view.read(cx).automatic();
+                    let battery_visible = windows
+                        .iter()
+                        .any(|w| w.downcast::<panel::Panel>().is_some())
+                        || (overview
+                            && windows
+                                .iter()
+                                .find_map(|w| w.downcast::<Preview>())
+                                .is_some_and(|handle| {
+                                    handle
+                                        .update(cx, |_, window, _| {
+                                            !headset_switcher::desktop::is_minimized(window)
+                                        })
+                                        .unwrap_or(false)
+                                }));
                     view.update(cx, |state, cx| {
                         if !state.busy {
                             let previous = state.headset_controls;
@@ -378,7 +427,7 @@ pub fn run(
                                 cx.notify();
                             }
                         }
-                        state.refresh_notifications(changes, cx);
+                        state.refresh_notifications(changes, battery_visible, cx);
                     })
                 });
             }

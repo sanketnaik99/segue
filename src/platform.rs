@@ -65,20 +65,39 @@ static PROBE_IN_PROGRESS: Mutex<()> = Mutex::new(());
 /// Call on a background thread. This probe is for occasional diagnostics. A
 /// monitoring loop needs a verified query cadence and a way to observe link changes.
 pub fn read_xbox_receiver_connection() -> ConnectionState {
-    probe().unwrap_or(ConnectionState::Unknown)
+    read_xbox_receiver_status().0
 }
 
-fn probe() -> Option<ConnectionState> {
+/// A single receiver sample. Only a linked headset has a battery percentage.
+pub fn read_xbox_receiver_status() -> (ConnectionState, Option<u8>) {
+    probe().unwrap_or((ConnectionState::Unknown, None))
+}
+
+fn probe() -> Option<(ConnectionState, Option<u8>)> {
     let _probe = PROBE_IN_PROGRESS.try_lock().ok()?;
     let receivers = interface_paths(&GUID_DEVINTERFACE_USB_DEVICE, RECEIVER_USB)?;
     match receivers.len() {
-        0 => return Some(ConnectionState::Disconnected),
+        0 => return Some((ConnectionState::Disconnected, None)),
         1 => {}
         _ => return None,
     }
 
     let handle = open_control()?;
     query(&handle, BATTERY_QUERY, decode_battery_reply)
+}
+
+/// Read the charging flag on a worker, independently of the wireless link.
+pub fn read_xbox_receiver_charging() -> Option<bool> {
+    let _probe = PROBE_IN_PROGRESS.try_lock().ok()?;
+    if interface_paths(&GUID_DEVINTERFACE_USB_DEVICE, RECEIVER_USB)?.len() != 1 {
+        return None;
+    }
+    let handle = open_control()?;
+    query(
+        &handle,
+        crate::receiver_report::CHARGING_QUERY,
+        crate::receiver_report::decode_charging_reply,
+    )
 }
 
 /// Reads native balance and physical mute once. Each absent value is unknown.

@@ -8,9 +8,9 @@ mod thx;
 pub use platform::thx::read_thx_status;
 #[cfg(windows)]
 pub use platform::{
-    HeadsetSettingWrite, listen_xbox_receiver, read_xbox_receiver_connection,
-    read_xbox_receiver_controls, read_xbox_receiver_headset_info, watch_xbox_receiver_controls,
-    write_xbox_receiver_setting,
+    HeadsetSettingWrite, listen_xbox_receiver, read_xbox_receiver_charging,
+    read_xbox_receiver_connection, read_xbox_receiver_controls, read_xbox_receiver_headset_info,
+    read_xbox_receiver_status, watch_xbox_receiver_controls, write_xbox_receiver_setting,
 };
 pub use receiver_report::{
     AncMode, AncState, BtCallAction, EQ_BAND_COUNT, EQ_FREQUENCIES, HeadsetControlEvent,

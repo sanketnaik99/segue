@@ -30,13 +30,13 @@ impl Schedule {
         self.next_receiver = Some(now + RECEIVER_INTERVAL);
     }
 
-    pub fn take(&mut self, now: Instant, busy: bool, automatic: bool) -> Option<Refresh> {
+    pub fn take(&mut self, now: Instant, busy: bool, poll_receiver: bool) -> Option<Refresh> {
         if busy {
             return None;
         }
         let pending = self.pending.filter(|(deadline, _)| now >= *deadline);
         let receiver_due = self.next_receiver.is_none_or(|deadline| now >= deadline);
-        if receiver_due && (automatic || pending.is_some_and(|(_, r)| r == Refresh::Receiver)) {
+        if receiver_due && (poll_receiver || pending.is_some_and(|(_, r)| r == Refresh::Receiver)) {
             if pending.is_some() {
                 self.pending = None;
             }
@@ -68,6 +68,23 @@ mod tests {
             Some(Refresh::Playback)
         );
         assert_eq!(schedule.take(settled, false, false), None);
+    }
+
+    #[test]
+    fn visible_battery_checks_share_the_receiver_interval() {
+        let now = Instant::now();
+        let mut schedule = Schedule::default();
+        schedule.receiver_finished(now);
+        assert_eq!(schedule.take(now, true, true), None);
+        assert_eq!(
+            schedule.take(now + Duration::from_secs(2), false, true),
+            None
+        );
+        let due = now + RECEIVER_INTERVAL;
+        assert_eq!(schedule.take(due, false, false), None);
+        assert_eq!(schedule.take(due, false, true), Some(Refresh::Receiver));
+        schedule.receiver_finished(due);
+        assert_eq!(schedule.take(due + RECEIVER_INTERVAL, false, false), None);
     }
 
     #[test]

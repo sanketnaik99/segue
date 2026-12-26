@@ -1,4 +1,4 @@
-//! One-shot wireless status probe for the BlackShark V3 Pro for Xbox receiver.
+//! Read-only wireless status or charging probe for the BlackShark V3 Pro for Xbox receiver.
 
 #[cfg(not(windows))]
 fn main() {
@@ -9,6 +9,17 @@ fn main() {
 fn main() -> std::io::Result<()> {
     use headset_switcher::read_xbox_receiver_connection;
 
+    if std::env::args_os().any(|arg| arg == "--charging") {
+        println!(
+            "{}",
+            match headset_switcher::read_xbox_receiver_charging() {
+                Some(true) => "Charging",
+                Some(false) => "Not charging",
+                None => "Charging status unknown",
+            }
+        );
+        return Ok(());
+    }
     let interactive = std::env::args_os().any(|arg| arg == "--interactive");
     println!("{:?}", read_xbox_receiver_connection());
     if interactive {

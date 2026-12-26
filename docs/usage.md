@@ -8,7 +8,7 @@ Use Tab and Shift+Tab to move between controls. Enter or Space opens a device pi
 
 ## Automatic switching
 
-Starting the app manually opens a preview. With assignments saved, **Overview** shows the last observed Windows defaults separately from the wireless link. Use **Refresh** for a new reading in preview mode. **Auto-switch** opens the review screen. **Save & enable auto-switch** applies the current route immediately and checks again every 3 seconds, including while the settings window is closed. This interval is experimental. Stop switching if the headset drops its link. A manual Windows default change alone does not trigger a rewrite.
+Starting the app manually opens a preview. With assignments saved, **Overview** shows the last observed Windows defaults separately from the wireless link. With Auto-switch off, Overview and the tray panel refresh every three seconds while visible. Choose **Refresh** for an immediate reading. **Auto-switch** opens the review screen. **Save & enable auto-switch** applies the current route immediately and checks again every 3 seconds, including while the settings window is closed. This interval is experimental. Stop switching if the headset drops its link. A manual Windows default change alone does not trigger a rewrite.
 
 Open **Output details** to review all three roles. Stop switching to edit assignments. Stopping or quitting leaves the last Windows defaults in place.
 

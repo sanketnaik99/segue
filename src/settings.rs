@@ -160,6 +160,12 @@ impl Preview {
             self.overlay_preview_until = None;
         }
     }
+    #[cfg(windows)]
+    fn preview_overlay(&mut self, cx: &mut Context<Self>) {
+        self.overlay_preview_until = Some(std::time::Instant::now() + Duration::from_secs(8));
+        cx.notify();
+    }
+
     fn confirm(&mut self, enable: bool, cx: &mut Context<Self>) {
         if self.busy || self.automatic() {
             return;
@@ -826,9 +832,7 @@ impl Preview {
                     .child(
                         styled_button("overlay-preview", "Preview overlay", ButtonStyle::Primary)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.overlay_preview_until =
-                                    Some(std::time::Instant::now() + Duration::from_secs(8));
-                                cx.notify();
+                                this.preview_overlay(cx);
                             })),
                     )
                     .child(
@@ -837,6 +841,8 @@ impl Preview {
                                 this.set_overlay(
                                     OverlaySettings {
                                         enabled: this.overlay.enabled,
+                                        battery_alerts: this.overlay.battery_alerts,
+                                        battery_on_connect: this.overlay.battery_on_connect,
                                         ..OverlaySettings::default()
                                     },
                                     cx,
@@ -1038,7 +1044,56 @@ impl Preview {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_startup(cx))),
             )
             .child(div().child("Starts quietly with automatic switching using your saved outputs."))
-            .children(self.startup_error.clone());
+            .children(self.startup_error.clone())
+            .child(div().mt_6().text_lg().child("Battery"))
+            .child(
+                preference_switch(
+                    "battery-alerts",
+                    "Low battery warnings",
+                    self.overlay.battery_alerts,
+                )
+                .mt_3()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set_overlay(
+                        OverlaySettings {
+                            battery_alerts: !this.overlay.battery_alerts,
+                            ..this.overlay
+                        },
+                        cx,
+                    )
+                })),
+            )
+            .child(div().child(
+                "With Auto-switch on, warnings appear at 20% and 10% and stay visible below 10%.",
+            ))
+            .child(
+                action_row()
+                    .mt_2()
+                    .flex_wrap()
+                    .child(
+                        button("battery-preview", "Preview low battery overlay")
+                            .on_click(cx.listener(|this, _, _, cx| this.preview_overlay(cx))),
+                    )
+                    .child(div().child("8% then 5%, four seconds each.")),
+            )
+            .child(
+                preference_switch(
+                    "battery-connect",
+                    "Show battery on connection",
+                    self.overlay.battery_on_connect,
+                )
+                .mt_3()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set_overlay(
+                        OverlaySettings {
+                            battery_on_connect: !this.overlay.battery_on_connect,
+                            ..this.overlay
+                        },
+                        cx,
+                    )
+                })),
+            )
+            .children(self.overlay_error.clone());
         let tray_note = "Closing the window keeps Segue running. Double-click the tray icon to reopen it, or choose Quit to end this session.";
         page.child(
             div()

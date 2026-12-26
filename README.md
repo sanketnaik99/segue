@@ -28,7 +28,15 @@ Segue is a Windows audio control center for the **Razer BlackShark V3 Pro for Xb
 | --- | --- |
 | ![Speakers handling games and calls](docs/screenshots/studio-speakers.jpg) | ![Switching paused with speaker defaults preserved](docs/screenshots/studio-paused.jpg) |
 
-Auto-switch checks the link every three seconds, refreshes playback information when Windows reports changes, and checks again after resume. With switching off, use **Refresh** for a new reading. A manual change in Windows stays in place until the next routing change. Stopping Auto-switch or quitting leaves the last defaults in place.
+Auto-switch checks the link every three seconds, refreshes playback information when Windows reports changes, and checks again after resume. With switching off, use **Refresh** for an immediate reading. A manual change in Windows stays in place until the next routing change. Stopping Auto-switch or quitting leaves the last defaults in place.
+
+## Battery monitoring
+
+Overview, the tray panel and the tray tooltip show the last battery percentage reported by the connected headset. Auto-switch updates it with the existing three-second wireless check. With Auto-switch off, Segue still checks every three seconds while Overview or the tray panel is visible. These checks leave playback defaults unchanged. A disconnected or unknown link clears the reading.
+
+In **Preferences > Battery**, low battery warnings are on by default. With Auto-switch running, Segue shows brief warnings at 20% and 10%, even if the Game/Chat overlay is disabled. These warnings reset after the reading rises three points above each threshold. Below 10%, the battery overlay stays visible until the reading reaches 10% or the link is lost. Game/Chat and mute changes briefly take priority. The compact overlay shows a white percentage beside an amber battery icon that turns red at 5% or less. When the Game/Chat overlay is enabled, the mute badge appears alongside it while muted. **Show battery on connection** is optional and off by default. Both use the overlay position and opacity. A lightning bolt replaces the battery icon in Overview, the tray panel and live battery overlays while the receiver reports charging. The tray tooltip also says "charging". Segue makes one additional read-only query per linked receiver check. If that query fails, the battery percentage stays visible without the bolt.
+
+Choose **Preview low battery overlay** in **Preferences > Battery** to see a simulated 8% warning followed by a 5% critical warning, each for four seconds. The preview works with warnings off or the headset disconnected and leaves the live reading unchanged.
 
 ## Equalizer
 

@@ -114,6 +114,8 @@ impl OverlayStyle {
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 struct OverlaySettings {
+    battery_alerts: bool,
+    battery_on_connect: bool,
     enabled: bool,
     style: OverlayStyle,
     corner: OverlayCorner,
@@ -126,6 +128,8 @@ impl Default for OverlaySettings {
     fn default() -> Self {
         Self {
             enabled: false,
+            battery_alerts: true,
+            battery_on_connect: false,
             style: OverlayStyle::default(),
             corner: OverlayCorner::default(),
             offsets: [12, 12],
@@ -184,12 +188,15 @@ fn load_overlay() -> io::Result<OverlaySettings> {
 }
 
 #[cfg(windows)]
-fn sample() -> Result<(Playback, ConnectionState), String> {
+fn sample(battery: &mut Option<u8>) -> Result<(Playback, ConnectionState), String> {
     let playback = headset_switcher::read_playback(false).map_err(|e| e.to_string())?;
-    Ok((playback, headset_switcher::read_xbox_receiver_connection()))
+    let (link, level) = headset_switcher::read_xbox_receiver_status();
+    *battery = level;
+    Ok((playback, link))
 }
 #[cfg(not(windows))]
-fn sample() -> Result<(Playback, ConnectionState), String> {
+fn sample(battery: &mut Option<u8>) -> Result<(Playback, ConnectionState), String> {
+    let _ = battery;
     Err("Playback preview requires Windows.".into())
 }
 
@@ -233,6 +240,8 @@ struct Preview {
     refresh_schedule: refresh::Schedule,
     failure: Option<String>,
     snapshot: Option<Result<(Playback, ConnectionState), String>>,
+    battery: Option<u8>,
+    charging: Option<bool>,
     headset_controls: (Option<u8>, Option<bool>),
     capture_mic: Option<headset_switcher::CaptureMicStatus>,
     capture_mic_busy: bool,
@@ -569,6 +578,7 @@ impl Preview {
     fn refresh_notifications(
         &mut self,
         changes: headset_switcher::notifications::Changes,
+        battery_visible: bool,
         cx: &mut Context<Self>,
     ) {
         use refresh::Refresh;
@@ -579,7 +589,10 @@ impl Preview {
         } else if changes.playback {
             self.refresh_schedule.request(now, Refresh::Playback);
         }
-        match self.refresh_schedule.take(now, self.busy, automatic) {
+        match self
+            .refresh_schedule
+            .take(now, self.busy, automatic || battery_visible)
+        {
             Some(Refresh::Receiver) => self.read_devices(None, false, cx),
             Some(Refresh::Playback) => {
                 let link = self
@@ -618,16 +631,17 @@ impl Preview {
             None
         };
         self.checking_automatically = monitor.is_some();
-        if check_receiver && !self.checking_automatically {
+        if check_receiver && refresh_controls && !self.checking_automatically {
             cx.notify();
         }
         let task = cx.background_spawn(async move {
+            let mut battery = None;
             let mut snapshot = match display_link {
                 #[cfg(windows)]
                 Some(link) => headset_switcher::read_playback(false)
                     .map(|playback| (playback, link))
                     .map_err(|error| error.to_string()),
-                _ => sample(),
+                _ => sample(&mut battery),
             };
             let mut failure = None;
             #[cfg(windows)]
@@ -646,6 +660,11 @@ impl Preview {
                     }
                 }
             }
+            // A failed charging read must never change link state or delay routing.
+            #[cfg(windows)]
+            let charging = battery.and_then(|_| headset_switcher::read_xbox_receiver_charging());
+            #[cfg(not(windows))]
+            let charging = None;
             let controls = match snapshot.as_ref() {
                 #[cfg(windows)]
                 Ok((_, ConnectionState::Connected)) if check_receiver && refresh_controls => {
@@ -692,13 +711,37 @@ impl Preview {
             )> = None;
             #[cfg(not(windows))]
             let _ = refresh_controls;
-            (snapshot, monitor, failure, controls, extra_details)
+            (
+                snapshot,
+                monitor,
+                failure,
+                controls,
+                extra_details,
+                battery,
+                charging,
+            )
         });
         cx.spawn(async move |this, cx| {
-            let (snapshot, monitor, failure, controls, extra_details) = task.await;
+            let (snapshot, monitor, failure, controls, extra_details, battery, charging) =
+                task.await;
             let _ = this.update(cx, |this, cx| {
                 let automatic = this.automatic();
                 let mut changed = this.snapshot.as_ref() != Some(&snapshot);
+                let level = if !matches!(snapshot, Ok((_, ConnectionState::Connected))) {
+                    None
+                } else if check_receiver {
+                    battery
+                } else {
+                    this.battery
+                };
+                let charging = level.and(if check_receiver {
+                    charging
+                } else {
+                    this.charging
+                });
+                changed |= this.battery != level || this.charging != charging;
+                this.charging = charging;
+                this.battery = level;
                 if let Some(controls) = controls {
                     changed |= this.headset_controls != controls;
                     this.headset_controls = controls;
@@ -1035,6 +1078,8 @@ fn overlay_settings_accept_legacy_flags_and_round_trip_appearance() {
             corner: OverlayCorner::TopLeft,
             offsets: [27, 63],
             opacity: 72,
+            battery_alerts: false,
+            battery_on_connect: true,
         };
         assert!(parse_overlay(&serde_json::to_vec(&saved).unwrap()).unwrap() == saved);
     }
